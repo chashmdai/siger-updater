@@ -10,11 +10,11 @@ Runas.exe /profile abre otra instancia de la aplicación. La interfaz que solici
 
 ## D03 · Autorización y roles
 
-El binario restringe el host y la raíz. El perfil de producción es declarativo y su ejecución queda bloqueada. La autorización de una ventana se vincula en disco a la huella de la distribución, el ZIP, el equipo, la raíz y una referencia institucional. TI conserva el control de escritura de la carpeta del binario. La cuenta propietaria confirma las etapas de parada, migración y arranque. El SID acredita la cuenta de Windows. Cuando se trata de una cuenta de servicio compartida, la identidad de la persona se vincula por el registro institucional de la ventana. El código no implementa autenticación humana independiente de Windows.
+El binario restringe el host y la raíz. El perfil de producción es declarativo y su ejecución queda bloqueada. El inicio de sesión y la autenticación DPAPI se acreditan antes de autorizar la ventana. La confirmación de parada registra en el diario una referencia, inicio UTC y término UTC vinculados al SID, equipo, raíz, paquete y distribución. TI conserva el control de escritura de la carpeta del binario. La cuenta propietaria confirma por separado la parada, migración y arranque. Para una cuenta de servicio compartida, la identidad de la persona se vincula por el registro institucional.
 
 ## D04 · Máquina de estados e interrupciones
 
-NUEVA → PREPARADA → DETENIDA → RESPALDADA → ENSAYADA → ACTUALIZADA → COMPLETA. Cada operación registra EN_CURSO antes de lanzar scripts. La transición hacia ACTUALIZADA incluye la frontera persistida inmediatamente antes de invocar Update.ps1. Desde ese punto la aplicación trata incluso un lanzamiento indeterminado como intervención posible del esquema.
+NUEVA → INSPECCIONADA → PREPARADA → DETENIDA → RESPALDADA → ENSAYADA → ACTUALIZADA → COMPLETA. Cada operación registra EN_CURSO antes de lanzar scripts. La transición hacia ACTUALIZADA incluye la frontera persistida inmediatamente antes de invocar Update.ps1. Desde ese punto la aplicación trata incluso un lanzamiento indeterminado como intervención posible del esquema.
 
 | Caso | Evidencia | Acción |
 |---|---|---|
@@ -29,6 +29,10 @@ SQLite confirma cada transición con sincronización completa. El mutex global e
 ## D05 · Confinamiento, integridad y evidencia
 
 Los binarios se copian a una carpeta de administración bajo D:\Operaciones-SIGER\Updater. El registro local y los trabajos se escriben bajo D:\SIGER-Updater-Datos con acceso de la cuenta propietaria, SYSTEM y Administradores. Las rutas canónicas, ACL, huellas, ejecutables y árbol de candidatas se comprueban antes de continuar. Los lanzamientos usan rutas y argumentos explícitos. Para Java y MySQL se comprueba el firmante Authenticode y se revisan los permisos de sus binarios y dependencias. El anfitrión del servicio se coteja con su constancia oficial.
+
+En el equipo físico temporal DDN-TEST-SIGER, el operador puede aceptar una lista exacta de concesiones observadas en la instancia, Java y MySQL. El diario conserva los SID, máscaras, ruta y carácter directo o heredado, huella y alcance de la aceptación. Una concesión directa nueva o un cambio en las categorías heredadas observadas detiene el flujo. Las ACL del ejecutable, custodia, candidato, respaldo y ensayo son obligatorias. La aceptación registra el riesgo de modificación concurrente por otras identidades en la instancia.
+
+Las consultas y el árbol de scripts invocado por el supervisor usan los helpers oficiales de MySQL con su directorio temporal dentro de la custodia privada del trabajo. Se copia únicamente el CA público para conservar TLS. Python trabaja con nombres y existencia de temporales. En modalidad de servicios, el SCM inicia un proceso separado y la ACL del directorio temporal nativo de SIGER debe seguir siendo privada. Con Defender configurado, se detiene la sonda DPAPI de consulta para evitar el temporal sintético en la instancia.
 
 La consola conserva salidas identificadas por contrato, códigos y diagnósticos categorizados. Los logs nativos de SIGER, los respaldos y los ensayos permanecen privados. La exportación JSON tiene una huella del contenido como ayuda de cotejo. Un administrador o la cuenta propietaria tienen facultades legítimas sobre sus respectivas carpetas. Para una auditoría independiente, TI debe custodiar la copia exportada y su huella por separado.
 

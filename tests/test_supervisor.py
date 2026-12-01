@@ -1,4 +1,6 @@
 import json
+from contextlib import nullcontext
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -7,6 +9,8 @@ import pytest
 
 from siger_updater import operations
 from siger_updater.contracts import Blocked, PRODUCTION, VALIDATION
+from siger_updater.journal import snapshot
+from siger_updater.runtime import create_private, current_identity
 
 
 def test_production_rejected_before_installation_or_paths(monkeypatch):
@@ -43,3 +47,48 @@ def test_detached_supervisor_survives_parent_exit(tmp_path):
     while not signal.exists() and monotonic() < deadline:
         sleep(0.05)
     assert json.loads(signal.read_text(encoding="ascii")) == {"conforme": True}
+
+
+def test_supervisor_separates_inspection_acl_and_authorization(tmp_path, monkeypatch):
+    sid, _, _ = current_identity()
+    custody = tmp_path / "custodia"
+    create_private(custody, sid)
+    monkeypatch.setattr(operations, "WORK_ROOT", custody)
+    monkeypatch.setattr(operations, "root_access", lambda _sid: custody)
+    monkeypatch.setattr(operations, "facts_for_operator", lambda: (VALIDATION, sid, "owner", True))
+    monkeypatch.setattr(operations, "account_sid", lambda _: sid)
+    monkeypatch.setattr(operations, "assert_loaded_profile", lambda _: None)
+    monkeypatch.setattr(operations, "validation_address", lambda: {VALIDATION.address})
+    monkeypatch.setattr(operations, "instance_lock", lambda _: nullcontext(False))
+    monkeypatch.setattr(operations, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(operations, "verify_installation", lambda _: "distribution")
+    calls = []
+    fingerprint = "a" * 64
+
+    class SimulatedOperations:
+        def __init__(self, profile, sid, actor, installation, ledger, job, stage):
+            self.stage = stage
+
+        def run(self, context, source):
+            calls.append(self.stage)
+            if self.stage == "preparar":
+                context["aclReview"] = {"fingerprint": fingerprint, "entries": [{"scope": "MySQL"}]}
+
+    monkeypatch.setattr(operations, "Operation", SimulatedOperations)
+    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    job, _ = snapshot(custody / operations.DATABASE)
+    assert job["status"] == "INSPECCIONADA" and "window" not in job["context"]
+    with pytest.raises(Blocked, match="acepta"):
+        operations.execute("verificar", job_id=job["id"])
+    operations.execute("aceptar-acl", job_id=job["id"], confirmation=job["id"], acl_confirmation=fingerprint)
+    operations.execute("verificar", job_id=job["id"])
+    job, events = snapshot(custody / operations.DATABASE)
+    assert job["status"] == "PREPARADA" and not any(event["kind"] == "VENTANA_AUTORIZADA" for event in events)
+    assert calls == ["preparar", "verificar"]
+    with pytest.raises(Blocked, match="Falta la confirmación"):
+        operations.execute("detener", job_id=job["id"])
+    deadline = (datetime.now(timezone.utc) + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    operations.execute("detener", job_id=job["id"], confirmation=job["id"], reference="VAL-1", window_end=deadline)
+    job, events = snapshot(custody / operations.DATABASE)
+    assert job["status"] == "DETENIDA" and calls[-1] == "detener"
+    assert any(event["kind"] == "VENTANA_AUTORIZADA" for event in events)

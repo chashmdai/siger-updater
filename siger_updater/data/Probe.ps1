@@ -4,12 +4,14 @@ param(
     [Parameter(Mandatory=$true)][string]$Official,
     [ValidateSet('Status','Backup')][string]$Operation='Status',
     [string]$BackupDirectory='',
+    [string]$ClientRoot,
     [ValidatePattern('^siger_a_restore_[0-9]{14}_[0-9a-f]{6}$')][string]$RestoreSchema
 )
 # Adaptador de solo lectura. Las operaciones pertenecen a scripts de SIGER.
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 . (Join-Path $Official 'Environment.ps1')
+if($ClientRoot){. (Join-Path $PSScriptRoot 'PrivateClient.ps1')}
 $s=Read-Settings $Root
 Assert-InstanceOwner $s 'SIGER Updater'
 if($Operation -eq 'Backup'){

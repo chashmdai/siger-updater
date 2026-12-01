@@ -23,12 +23,12 @@ Usa las dos entregas oficiales desde C:\sigera\release, un binario MySQL 8.4 en 
 
 Los archivos .err.txt y .txt del laboratorio son locales. Revisa y entrega sólo resultados aprobados. Si el ensayo se interrumpe, inspecciona la etapa, evita reutilizar ese datadir y, si corresponde, cierra sólo esa instancia aislada con el modificador CerrarEnsayo de dicho guion.
 
-El host actual carece de virtualización anidada disponible. El ensayo con servicios registrados debe usar otra VM reservada. Los scripts oficiales registran nombres fijos, de modo que probarlos en un host compartido puede afectar una instancia existente.
+DDN-TEST-SIGER es un equipo físico temporal de validación. El ensayo con servicios registrados requiere un laboratorio reservado. Los scripts oficiales registran nombres fijos y podrían afectar una instancia existente.
 
 ## Pendientes de aceptación
 
 - Completar una prueba con la cuenta propietaria no administrativa y su perfil Windows real bajo la utilidad aprovisionada.
-- Resolver la ACL de los binarios del MySQL configurado en validación. La comprobación de sólo lectura rechazó mysqld.exe por una ACE de escritura para usuarios autenticados.
+- Revisar expresamente las observaciones de ACL de la instancia, Java y MySQL desde la interfaz de validación. El supervisor deja la constancia vinculada a la ejecución.
 - Calificar la rama de servicios registrados en un laboratorio autorizado con cuentas y servicios exclusivamente aislados.
 - Observar desconexión RDP, cierre de sesión y reinicio real en un Windows de laboratorio. Las clasificaciones y cortes de estado ya tienen cobertura automatizada.
 - Revisar el artefacto y el procedimiento de custodia por un auditor independiente. La aceptación real requiere el GO separado.

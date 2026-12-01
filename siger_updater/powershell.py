@@ -11,7 +11,7 @@ import win32api
 import win32pipe
 
 from .contracts import require
-from .files import json_object
+from .files import json_object, local_path
 
 DATA = Path(__file__).parent / "data"
 
@@ -101,13 +101,24 @@ class Adapter:
         self.temp = directory / "temp"
         self.log = log
 
-    def invoke(self, script, *args, engine=None, result=None, before_spawn=None):
+    def private_client(self):
+        root = self.temp / "client"
+        for name in ("tmp", "mysql/data"):
+            local_path(root / name, exists=False).mkdir(parents=True, exist_ok=True)
+        require(not any((root / "tmp").glob("client-*.cnf")),
+                "Hay un temporal privado de MySQL pendiente de revisión en la custodia del actualizador.")
+        if (root / "mysql/data/ca.pem").exists():
+            local_path(root / "mysql/data/ca.pem")
+        return root
+
+    def invoke(self, script, *args, engine=None, result=None, before_spawn=None, label=None):
         require(script.is_file(), "Falta el script verificado de la etapa.")
         interpreter = engine or self.ps51
         argv = [str(interpreter), "-NoLogo", "-NoProfile", "-NonInteractive",
                 "-ExecutionPolicy", "Bypass", "-File", str(script), "-Root", str(self.root),
                 *(str(value) for value in args)]
-        self.log("LANZAMIENTO", f"{script.name} · {('PowerShell 7 portable' if engine else 'Windows PowerShell 5.1')}.")
+        name = label or script.name
+        self.log("LANZAMIENTO", f"{name} · {('PowerShell 7 portable' if engine else 'Windows PowerShell 5.1')}.")
         if before_spawn:
             before_spawn()
         start_time = time.monotonic()
@@ -129,8 +140,8 @@ class Adapter:
                             data.append(json_object(candidate))
                     except Exception:
                         invalid = True
-                elif any(line.startswith(value) for value in MESSAGES.get(script.name, ())):
-                    safe = next(value for value in MESSAGES[script.name] if line.startswith(value))
+                elif any(line.startswith(value) for value in MESSAGES.get(name, ())):
+                    safe = next(value for value in MESSAGES[name] if line.startswith(value))
                     self.log("CONSOLA", safe.strip())
                 elif line and ("No termino en el plazo" in line or "se detiene el proceso" in line):
                     saw_force = True
@@ -143,7 +154,7 @@ class Adapter:
             code = child.wait()
         self.log("SALIDA", f"Código {code}. Duración {time.monotonic() - start_time:.1f} s. "
                             f"Líneas fuera del catálogo {suppressed}.")
-        require(code == 0, f"{script.name} terminó con código {code}. Consulta los logs privados de SIGER.")
+        require(code == 0, f"{name} terminó con código {code}. Consulta los logs privados de SIGER.")
         require(not saw_force, "SIGER excedió el plazo de parada ordenada. Revisa el estado antes de continuar.")
         if result:
             require(not invalid and len(data) == 1, "La sonda no devolvió un único resultado estructurado válido.")
@@ -152,7 +163,13 @@ class Adapter:
 
     def status(self, official, restore_schema=None):
         options = ["-RestoreSchema", restore_schema] if restore_schema else []
-        return self.invoke(DATA / "Probe.ps1", "-Official", official, *options, result="probe")
+        return self.invoke(DATA / "Probe.ps1", "-Official", official, "-ClientRoot", self.private_client(),
+                           *options, result="probe")
+
+    def official(self, script, *args, engine=None, before_spawn=None):
+        return self.invoke(DATA / "Run-Official.ps1", "-Official", script.parent,
+                           "-ClientRoot", self.private_client(), "-Operation", script.stem, *args,
+                           engine=engine, before_spawn=before_spawn, label=script.name)
 
     def backup_facts(self, official, directory):
         return self.invoke(DATA / "Probe.ps1", "-Official", official, "-Operation", "Backup",

@@ -43,25 +43,30 @@ foreach($item in @(
 $base=Join-Path "$lab\entregas" 'SIGER-20261127-122505'
 $candidate=Join-Path "$lab\entregas" 'SIGER-20261201-091441'
 $probe=Join-Path $project 'siger_updater\data\Probe.ps1'
+$wrapper=Join-Path $project 'siger_updater\data\Run-Official.ps1'
+. (Join-Path $base 'scripts\Common.ps1')
+$clientRoot=Join-Path $lab 'custodia'
+Private-Directory $clientRoot
+New-Item -ItemType Directory -Path "$clientRoot\tmp","$clientRoot\mysql\data" | Out-Null
 $backup=Join-Path $lab 'respaldo'
 $restore=Join-Path $lab 'restauracion'
 $passed=$false
 try {
     Run $ps51 "$base\scripts\Init-Server.ps1" '01-inicializar' @('-Root',$root,'-Release',$base,'-MySqlHome',$mysql,'-MySqlPort','3446','-WebPort','19446','-Mode','Pruebas')
-    Run $ps51 "$root\scripts\Start.ps1" '02-arranque-previo' @('-Root',$root)
-    Run $ps51 $probe '03-sonda-previa' @('-Root',$root,'-Official',"$root\scripts")
+    Run $ps51 $wrapper '02-arranque-previo' @('-Root',$root,'-Official',"$base\scripts",'-ClientRoot',$clientRoot,'-Operation','Start')
+    Run $ps51 $probe '03-sonda-previa' @('-Root',$root,'-Official',"$base\scripts",'-ClientRoot',$clientRoot)
     if($SoloPreparar){return}
-    Run $ps51 "$root\scripts\Stop.ps1" '04-detener' @('-Root',$root)
-    Run $ps51 "$root\scripts\Backup.ps1" '05-respaldo' @('-Root',$root,'-Destination',$backup)
+    Run $ps51 $wrapper '04-detener' @('-Root',$root,'-Official',"$base\scripts",'-ClientRoot',$clientRoot,'-Operation','Stop')
+    Run $ps51 $wrapper '05-respaldo' @('-Root',$root,'-Official',"$base\scripts",'-ClientRoot',$clientRoot,'-Operation','Backup','-Destination',$backup)
     Run $ps51 $probe '06-confirmar-respaldo' @('-Root',$root,'-Official',"$root\scripts",'-Operation','Backup','-BackupDirectory',$backup)
-    Run $ps7 "$candidate\scripts\Restore-Check.ps1" '07-restaurar' @('-Root',$root,'-BackupDirectory',$backup,'-Destination',$restore)
+    Run $ps7 $wrapper '07-restaurar' @('-Root',$root,'-Official',"$candidate\scripts",'-ClientRoot',$clientRoot,'-Operation','Restore-Check','-BackupDirectory',$backup,'-Destination',$restore)
     $result=Get-Content -Raw -LiteralPath "$restore\restore-result.json" | ConvertFrom-Json
     if($result.completed -ne $true -or $result.sourceBackup -ine $backup){throw 'Constancia del ensayo no conforme.'}
-    Run $ps51 "$root\scripts\Update.ps1" '08-actualizar' @('-Root',$root,'-Release',$candidate,'-BackupDirectory',$backup)
+    Run $ps51 $wrapper '08-actualizar' @('-Root',$root,'-Official',"$base\scripts",'-ClientRoot',$clientRoot,'-Operation','Update','-Release',$candidate,'-BackupDirectory',$backup)
     $journal=Get-Content -Raw -LiteralPath "$root\config\update-state.json" | ConvertFrom-Json
     if($journal.phase -cne 'PENDING_START' -or $journal.candidateVersion -cne '0.9.1'){throw 'La migracion no quedo pendiente de arranque.'}
-    Run $ps51 "$root\scripts\Start.ps1" '09-arranque-final' @('-Root',$root)
-    Run $ps51 $probe '10-sonda-final' @('-Root',$root,'-Official',"$root\scripts",'-RestoreSchema',$result.schema)
+    Run $ps51 $wrapper '09-arranque-final' @('-Root',$root,'-Official',"$candidate\scripts",'-ClientRoot',$clientRoot,'-Operation','Start')
+    Run $ps51 $probe '10-sonda-final' @('-Root',$root,'-Official',"$candidate\scripts",'-ClientRoot',$clientRoot,'-RestoreSchema',$result.schema)
     $prefix='SIGER_UPDATER_FACTS:'
     $line=Get-Content -LiteralPath "$lab\evidencia\10-sonda-final.txt" | Where-Object { $_.StartsWith($prefix) }
     $end=$line.Substring($prefix.Length) | ConvertFrom-Json
@@ -69,6 +74,7 @@ try {
         $end.dbSchema -ne 26 -or -not $end.jarMatches -or $end.journal -cne 'COMPLETE' -or
         $end.flywayFailed -ne 0 -or $end.mode -cne 'Proceso' -or ($end.originals -join ',') -ne '0,0,0,0'){throw 'Evidencia final no conforme.'}
     $passed=$true
+    if(@(Get-ChildItem -LiteralPath "$clientRoot\tmp","$root\tmp" -Filter 'client-*.cnf' -File).Count){throw 'Temporales de MySQL sin eliminar.'}
     [pscustomobject]@{lab=$lab;restauracion=$result.completed;esquemaRestaurado=$result.schema;documentos=$result.documentsVerified;version=$end.healthVersion;esquema=$end.dbSchema;estado=$end.health;fase=$end.journal;mysql=$end.mysqlVersion;modo=$end.mode}|ConvertTo-Json
 } finally {
     if($passed){Run $ps51 "$root\scripts\Stop.ps1" '11-cierre-laboratorio' @('-Root',$root,'-AlsoMySql')}

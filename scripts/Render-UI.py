@@ -49,8 +49,7 @@ def main():
             {"timestamp": "2026-12-01T18:22:00Z", "kind": "RESPALDO", "detail": "Respaldo coherente e integridad verificada."},
             {"timestamp": "2026-12-01T18:23:15Z", "kind": "RESTAURACION", "detail": "Ensayo conforme · 12 documentos verificados."},
         ]
-        window.ready, window.owner = True, True
-        window.reference = "SIMULACION"
+        window.ready, window.owner, window.identity_ok = True, True, True
         window.observation = "Vista de simulación para la revisión visual."
         window.render()
         app.processEvents()

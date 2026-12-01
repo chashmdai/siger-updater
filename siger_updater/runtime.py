@@ -1,11 +1,9 @@
 """Identidad, ACL, exclusión mutua y política local de ejecución."""
 
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from pathlib import Path
 import ctypes
 import os
-import re
 import sys
 import winreg
 
@@ -18,8 +16,8 @@ import win32process
 import win32security as sec
 import win32ts
 
-from .contracts import Blocked, PROFILES, ZIP_HASH, require, same_path, SHA256
-from .files import digest, local_path, read_json, within
+from .contracts import Blocked, PROFILES, require, same_path, SHA256
+from .files import digest, local_path, read_json
 
 ADMIN = "S-1-5-32-544"
 SYSTEM = "S-1-5-18"
@@ -94,7 +92,7 @@ def _acl(path):
     return sid_text(descriptor.GetSecurityDescriptorOwner()), descriptor.GetSecurityDescriptorDacl()
 
 
-def assert_acl(path, trusted, *, private=False, ancestors=False):
+def assert_acl(path, trusted, *, private=False, ancestors=False, report=None):
     path = local_path(path)
     for index, node in enumerate((path, *path.parents) if ancestors else (path,)):
         owner, acl = _acl(node)
@@ -106,16 +104,18 @@ def assert_acl(path, trusted, *, private=False, ancestors=False):
                 continue
             require(kind == 0, f"ACL de tipo no admitido en {node.name or node.drive}.")
             mask_limit = DELETE_OR_REASSIGN if index else WRITE
-            require(sid_text(details[-1]) in trusted or (not (private and not index) and not mask & mask_limit),
-                    f"ACL demasiado amplia en {node.name or node.drive}.")
+            sid = sid_text(details[-1])
+            if sid not in trusted and ((private and not index) or mask & mask_limit):
+                require(report is not None, f"ACL demasiado amplia en {node.name or node.drive}.")
+                report(node, sid, mask, flags)
     return path
 
 
-def assert_tree(path, writers, *, private=False):
-    assert_acl(path, writers, private=private)
+def assert_tree(path, writers, *, private=False, report=None):
+    assert_acl(path, writers, private=private, report=report)
     for current, folders, names in os.walk(path, onerror=lambda error: _raise_walk(error)):
         for name in folders + names:
-            assert_acl(Path(current) / name, writers, private=private)
+            assert_acl(Path(current) / name, writers, private=private, report=report)
 
 
 def _raise_walk(error):
@@ -164,27 +164,6 @@ def verify_installation(root):
                 actual.add(key)
     require(actual == set(hashes), "El inventario de la distribución difiere del manifiesto.")
     return digest(manifest_path)
-
-
-def policy(root, profile, distribution_hash, *, enforce_window=True):
-    path = root / "validacion-autorizada.json"
-    require(path.is_file(), "Falta la autorización local de la ventana de validación. El producto está en modo consulta.")
-    assert_acl(path, OPERATING_SYSTEM)
-    data = read_json(path, limit=8192)
-    require(set(data) == {"referencia", "host", "root", "zipSha256", "distribucionSha256", "desdeUtc", "hastaUtc"},
-            "El formato de autorización local es inválido.")
-    require(profile.enabled and data["host"] == profile.host and same_path(data["root"], profile.root)
-            and data["zipSha256"] == ZIP_HASH and data["distribucionSha256"] == distribution_hash,
-            "La autorización local no corresponde a esta instancia, distribución y paquete.")
-    require(isinstance(data["referencia"], str) and re.fullmatch(r"[A-Za-z0-9._/-]{3,80}", data["referencia"]),
-            "La referencia de autorización local es inválida.")
-    require(all(isinstance(data[key], str) and data[key].endswith("Z") for key in ("desdeUtc", "hastaUtc")),
-            "La ventana debe llevar fechas UTC.")
-    start, end = [datetime.fromisoformat(data[key]) for key in ("desdeUtc", "hastaUtc")]
-    require(start < end, "La ventana de mantenimiento no es válida.")
-    if enforce_window:
-        require(start <= datetime.now(timezone.utc) < end, "La autorización de la ventana está fuera de vigencia.")
-    return data["referencia"]
 
 
 @contextmanager

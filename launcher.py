@@ -28,7 +28,9 @@ def worker(args):
         require(owner and re.fullmatch(r"[0-9a-f]{32}", args.request or ""), "Identidad o solicitud inválida.")
         root = root_access(sid)
         messages = []
-        execute(args.worker, source=args.source, job_id=args.job, confirmation=args.confirm, notifier=messages.append)
+        execute(args.worker, source=args.source, job_id=args.job, confirmation=args.confirm,
+                acl_confirmation=args.acl_confirm, reference=args.reference, window_end=args.window_end,
+                notifier=messages.append)
         notice = " ".join(messages)
         code = 0
     except Exception as error:
@@ -53,6 +55,9 @@ def main():
     parser.add_argument("--job")
     parser.add_argument("--confirm")
     parser.add_argument("--request")
+    parser.add_argument("--acl-confirm")
+    parser.add_argument("--reference")
+    parser.add_argument("--window-end")
     args = parser.parse_args()
     if args.version:
         if sys.stdout is not None:
@@ -60,7 +65,7 @@ def main():
         return 0
     if args.worker:
         return worker(args)
-    if any((args.source, args.job, args.confirm, args.request)):
+    if any((args.source, args.job, args.confirm, args.request, args.acl_confirm, args.reference, args.window_end)):
         parser.error("Argumentos reservados para el supervisor.")
     from siger_updater.ui import launch
     return launch(smoke=args.comprobar_interfaz)

@@ -6,11 +6,11 @@ import subprocess
 import sys
 import uuid
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QApplication, QCheckBox, QDateTimeEdit, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
+    QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 import win32ts
 
@@ -22,7 +22,7 @@ from .operations import (
     CRITICAL, DATABASE, WORKSPACE, export_evidence, facts_for_operator,
     latest_notice, load_snapshot, observed_worker, root_access, shell51,
 )
-from .runtime import installation_root, policy, verify_installation
+from .runtime import installation_root, verify_installation
 
 STAGES = [
     ("preparar", "Paquete y precondiciones"),
@@ -33,7 +33,8 @@ STAGES = [
     ("arrancar", "Arrancar y verificar"),
 ]
 ACTIONS = {
-    "preparar": ("Verificar precondiciones", "Se acreditarán identidad, DPAPI, versión activa, motor propio y espacio disponible."),
+    "preparar": ("Inspeccionar paquete e instancia", "Se verifican el paquete, las rutas, el descriptor y las ACL de la instancia."),
+    "verificar": ("Verificar precondiciones", "Se acreditarán la versión activa, el esquema, la salud, el motor propio y el espacio disponible."),
     "detener": ("Autorizar parada", "SIGER dejará de atender sesiones. El motor MySQL propio seguirá disponible."),
     "respaldar": ("Generar respaldo", "Se creará una copia privada de SQL, originales y configuración."),
     "ensayar": ("Ensayar restauración", "El respaldo se restaurará en un esquema nuevo del MySQL propio."),
@@ -78,6 +79,8 @@ QPushButton#primary:hover { background: #105a77; }
 QPushButton#primary:pressed { background: #0c455c; }
 QPushButton#primary:disabled { background: #dce8ee; color: #42606f; border-color: #dce8ee; }
 QPushButton:focus, QCheckBox:focus { border: 2px solid #0e5674; }
+QLineEdit, QDateTimeEdit { background: white; border: 1px solid #b8ccd5; border-radius: 5px; padding: 5px; }
+QLineEdit:focus, QDateTimeEdit:focus { border: 2px solid #0e5674; }
 QPlainTextEdit#terminal { background: #162e3c; color: #e0eff4; border: 0; border-radius: 7px;
                          padding: 10px; selection-background-color: #387592; }
 QPlainTextEdit#terminal:focus { border: 2px solid #408faf; }
@@ -186,7 +189,22 @@ class Confirm(QDialog):
         box.setSpacing(13)
         box.addWidget(label(ACTIONS[stage][0], "h2"))
         box.addWidget(label(ACTIONS[stage][1], wrap=True))
-        box.addWidget(label(f"Validación · DDN-TEST-SIGER\nVentana {reference}\nSIGER 0.8.1 a 0.9.1", "muted", wrap=True))
+        box.addWidget(label("Validación · DDN-TEST-SIGER\nSIGER 0.8.1 a 0.9.1", "muted", wrap=True))
+        if stage == "detener":
+            self.reference = QLineEdit(QDateTime.currentDateTime().toString("'VAL-'yyyyMMdd-HHmmss"))
+            self.reference.setAccessibleName("Referencia de la ventana")
+            self.deadline = QDateTimeEdit(QDateTime.currentDateTime().addSecs(7200))
+            self.deadline.setDisplayFormat("dd/MM/yyyy HH:mm:ss")
+            self.deadline.setCalendarPopup(True)
+            self.deadline.setAccessibleName("Término de ventana en hora local")
+            fields = QGridLayout()
+            fields.addWidget(label("Referencia de la ventana"), 0, 0)
+            fields.addWidget(self.reference, 0, 1)
+            fields.addWidget(label("Término · hora local"), 1, 0)
+            fields.addWidget(self.deadline, 1, 1)
+            box.addLayout(fields)
+        else:
+            box.addWidget(label(f"Ventana {reference}", "muted"))
         if stage == "actualizar":
             box.addWidget(label(f"Ensayo acreditado en {restore}", "health", wrap=True))
         confirmations = {
@@ -208,13 +226,53 @@ class Confirm(QDialog):
         bottom.addWidget(approve)
         box.addLayout(bottom)
 
+    def window_args(self):
+        return ["--reference=" + self.reference.text().strip(), "--window-end",
+                self.deadline.dateTime().toUTC().toString("yyyy-MM-dd'T'HH:mm:ss'Z'")]
+
+
+class AclDialog(QDialog):
+    def __init__(self, parent, review, *, can_accept):
+        super().__init__(parent)
+        self.resize(735, 520)
+        self.setWindowTitle("Observaciones de ACL · Validación")
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 17, 20, 17)
+        layout.addWidget(label("Observaciones de permisos", "h2"))
+        layout.addWidget(label(
+            "Estas concesiones permiten que otras identidades intervengan archivos de la instancia o del motor. "
+            "La aceptación queda vinculada a esta ejecución de validación.", "muted", wrap=True))
+        contents = QPlainTextEdit()
+        contents.setReadOnly(True)
+        contents.setAccessibleName("Concesiones agrupadas de lectura o escritura")
+        contents.setPlainText("\n\n".join(
+            f"{row['scope']} · {row['identity']}\n{row['sid']} · {row['mask']} · "
+            f"{'Heredado' if row['inherited'] else 'Directo'} · {row['count']} rutas comprobadas\n{row['firstPath']}"
+            for row in review["entries"]))
+        layout.addWidget(contents, 1)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        cancel = button("Volver", self.reject)
+        cancel.setDefault(True)
+        bottom.addWidget(cancel)
+        if can_accept:
+            check = QCheckBox("Acepto estas observaciones para esta ejecución de validación.")
+            layout.addWidget(check)
+            approve = button("Aceptar observaciones", self.accept, "primary")
+            approve.setAutoDefault(False)
+            approve.setEnabled(False)
+            check.toggled.connect(approve.setEnabled)
+            bottom.addWidget(approve)
+        layout.addLayout(bottom)
+
 
 class Window(QMainWindow):
     def __init__(self, *, preview=False):
         super().__init__()
         self.preview = preview
         self.job, self.events, self.source, self.request, self.child = None, [], None, None, None
-        self.ready, self.reference, self.distr = False, "", ""
+        self.ready, self.distr = False, ""
+        self.identity_ok, self.identity_notice, self.request_stage = False, "", None
         self.auth_notice = ""
         self.observation = ""
         self.reconciled = set()
@@ -236,6 +294,8 @@ class Window(QMainWindow):
             self.timer.timeout.connect(self.poll)
             self.timer.start()
             QTimer.singleShot(0, self.poll)
+            if self.ready and self.owner:
+                QTimer.singleShot(150, lambda: self.spawn_worker("identidad") if not self.request else None)
 
     def _layout(self):
         base = QWidget()
@@ -340,8 +400,11 @@ class Window(QMainWindow):
         actions = QHBoxLayout()
         actions.setSpacing(7)
         self.evidence = button("Generar bitácora", self.save_evidence)
-        self.primary = button("Verificar precondiciones", self.advance, "primary")
+        self.primary = button("Inspeccionar paquete e instancia", self.advance, "primary")
+        self.acl = button("Revisar ACL", self.review_acl)
+        self.acl.hide()
         actions.addWidget(self.evidence)
+        actions.addWidget(self.acl)
         actions.addStretch(1)
         actions.addWidget(self.primary)
         main.addLayout(actions)
@@ -381,8 +444,8 @@ class Window(QMainWindow):
             root = installation_root()
             if not self.distr:
                 self.distr = verify_installation(root)
-            self.reference = policy(root, self.profile, self.distr)
             self.ready = True
+            self.auth_notice = ""
         except Exception as error:
             self.ready = False
             self.auth_notice = str(error) if isinstance(error, Blocked) else "La distribución o su autorización requieren revisión."
@@ -424,14 +487,22 @@ class Window(QMainWindow):
                 widget.style().polish(widget)
         self.heading.setText("Actualización verificada" if complete else
                              "Ejecución bloqueada" if status.startswith(("BLOQUEADA", "INTERRUMPIDA")) else
+                             "Revisar precondiciones" if stage == "verificar" else
                              STAGES[current][1] if current > 0 else "Preparar actualización")
         self.subheading.setText(
             "HTTPS local acreditado · SIGER 0.9.1 · Esquema 26 · Diario oficial COMPLETE" if complete else
             "La evidencia de esta ejecución se conserva para diagnóstico." if status.startswith(("BLOQUEADA", "INTERRUMPIDA")) else
+            ACTIONS["verificar"][1] if stage == "verificar" else
             ACTIONS[STAGES[current][0]][1] if current > 0 else
             "Comprueba el paquete oficial y acredita la instancia de validación."
         )
         context = self.job["context"] if self.job else {}
+        review = context.get("aclReview", {})
+        observations = bool(review.get("entries"))
+        acl_pending = observations and context.get("aclAccepted") != review["fingerprint"]
+        self.acl.setVisible(observations)
+        self.acl.setEnabled(not self.request)
+        self.acl.setText("Revisar ACL" if acl_pending else "Ver ACL aceptadas")
         original = context.get("original")
         promoted = context.get("promoted")
         if original:
@@ -463,16 +534,26 @@ class Window(QMainWindow):
         elif status.endswith("PREVIA"):
             message = "El actualizador no alcanzó el límite de Update.ps1. Verifica el estado antes de cualquier acción manual."
         elif self.ready and self.owner and not message:
-            message = f"Ventana {self.reference} · Identidad Windows verificada"
+            message = self.identity_notice or "La sesión del propietario requiere comprobar DPAPI."
+        if acl_pending and stage == "verificar" and not self.request:
+            message = "Revisa y acepta las observaciones de ACL para continuar en validación."
         self.checkline.setText(message)
         if not self.owner and self.ready:
             self.primary.setText("Abrir como cuenta propietaria")
+        elif self.ready and not self.identity_ok:
+            self.primary.setText("Comprobar DPAPI")
+        elif acl_pending and stage == "verificar":
+            self.primary.setText("Revisar observaciones de ACL")
         else:
             self.primary.setText(ACTIONS[stage][0] if stage else "Ejecución finalizada" if complete else "Continuación bloqueada")
         self.primary.setEnabled(
-            self.ready and not self.request and (not self.owner or bool(stage and (stage != "preparar" or self.source)))
+            self.ready and not self.request and (not self.owner or not self.identity_ok
+                                                or bool(stage and (stage != "preparar" or self.source)))
         )
-        self.footer.setText(f"Ventana {self.reference}" if self.ready else "Modo consulta · Ejecución deshabilitada")
+        window = context.get("window")
+        self.footer.setText(f"Ventana {window['reference']}" if window else
+                            "Validación · Sin autorización de parada" if self.ready else
+                            "Modo consulta · Ejecución deshabilitada")
         if self.job:
             output = [
                 f"{line['timestamp'][11:19]} UTC   {line['kind']}   {line['detail']}" for line in self.events
@@ -481,6 +562,8 @@ class Window(QMainWindow):
                 output.append(self.observation)
         else:
             output = ["La consola mostrará los resultados verificados de cada etapa."]
+            if self.identity_notice:
+                output.append(self.identity_notice)
         text = "\n".join(output)
         if text != self.terminal.toPlainText():
             bar = self.terminal.verticalScrollBar()
@@ -496,15 +579,26 @@ class Window(QMainWindow):
         if not self.owner:
             self.switch_account()
             return
+        if not self.identity_ok:
+            self.spawn_worker("identidad")
+            return
         stage = self.current_stage()
         if not stage:
             return
+        context = self.job["context"] if self.job else {}
+        review = context.get("aclReview", {})
+        if stage == "verificar" and review.get("entries") and context.get("aclAccepted") != review["fingerprint"]:
+            self.review_acl()
+            return
+        extra = []
         if stage in CRITICAL:
-            confirm = Confirm(self, stage, self.reference, self.job["context"].get("restoreSchema", ""))
+            confirm = Confirm(self, stage, self.job["reference"], context.get("restoreSchema", ""))
             if not confirm.exec():
                 return
+            if stage == "detener":
+                extra = confirm.window_args()
         try:
-            self.spawn_worker(stage)
+            self.spawn_worker(stage, extra)
         except Exception:
             self.observation = "Windows no inició el supervisor. Revisa la instalación protegida."
             self.render()
@@ -520,20 +614,30 @@ class Window(QMainWindow):
             self.observation = "Windows no pudo abrir el inicio de sesión con la cuenta propietaria."
         self.render()
 
-    def spawn_worker(self, stage):
+    def review_acl(self):
+        context = self.job["context"]
+        review = context["aclReview"]
+        allowed = self.job["status"] == "INSPECCIONADA" and not context.get("aclAccepted") and self.identity_ok
+        dialog = AclDialog(self, review, can_accept=allowed)
+        if dialog.exec() and allowed:
+            self.spawn_worker("aceptar-acl", ["--acl-confirm", review["fingerprint"]])
+
+    def spawn_worker(self, stage, extra=()):
         request = uuid.uuid4().hex
         command = [sys.executable, "--worker", stage, "--request", request]
         if stage == "preparar":
             command += ["--source", str(self.source)]
         elif self.job:
             command += ["--job", self.job["id"]]
-            if stage in CRITICAL:
+            if stage in CRITICAL or stage == "aceptar-acl":
                 command += ["--confirm", self.job["id"]]
+        command.extend(extra)
         self.child = subprocess.Popen(
             command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             cwd=installation_root(), creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP,
         )
         self.request = request
+        self.request_stage = stage
         self.observation = "Supervisor iniciado. Validando la solicitud."
         self.render()
 
@@ -554,8 +658,12 @@ class Window(QMainWindow):
                 if receipt.exists():
                     result = read_json(receipt, limit=8192)
                     self.observation = result["aviso"]
+                    if self.request_stage == "identidad":
+                        self.identity_ok = result["codigo"] == 0 and result["aviso"].startswith("DPAPI acreditada")
+                        self.identity_notice = self.observation
                 else:
                     self.observation = "El supervisor terminó antes de dejar constancia. Se verificará el diario."
+                self.request_stage = None
             if self.job and self.job["status"] == "EN_CURSO":
                 self.observation = latest_notice(self.job, self.events)
                 when = (self.job["id"], self.job["worker_time"])

@@ -43,7 +43,7 @@ def test_entire_flow_persists(journal):
     assert job["status"] == "COMPLETA"
     assert job["migration_boundary"] == 1
     assert sum(e["kind"] == "AUTORIZADA" for e in events) == 3
-    assert sum(e["kind"] == "CONFORME" for e in events) == 6
+    assert sum(e["kind"] == "CONFORME" for e in events) == len(FLOW)
 
 
 @pytest.mark.parametrize("stage", list(FLOW))

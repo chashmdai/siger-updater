@@ -64,7 +64,9 @@ if(-not $gui.WaitForExit(30000) -or $gui.ExitCode -ne 0){throw 'La interfaz cong
 [pscustomobject]@{distribucion=$bundle;manifiestoSha256=$manifest;archivos=$index.Count;PowerShell=$stable}|ConvertTo-Json |
     Set-Content -Encoding utf8 -LiteralPath "$dist\resultado-build.json"
 if(-not $SinZip){
-    Compress-Archive -LiteralPath $bundle -DestinationPath "$dist\SIGER-Updater-1.0.0-win-x64.zip" -CompressionLevel Optimal
-    Get-FileHash -LiteralPath "$dist\SIGER-Updater-1.0.0-win-x64.zip"
+    $version=& $python -c 'from siger_updater import VERSION; print(VERSION)'
+    $artifact="$dist\SIGER-Updater-$version-win-x64.zip"
+    Compress-Archive -LiteralPath $bundle -DestinationPath $artifact -CompressionLevel Optimal
+    Get-FileHash -LiteralPath $artifact
 }
 Get-Content -LiteralPath "$dist\resultado-build.json"

@@ -4,26 +4,14 @@
 
 1. TI verifica las huellas del ZIP portable y de distribucion.json contra la evidencia de entrega. Extrae en D: y ejecuta Guias\Aprovisionar-Portable.ps1 con PowerShell 7, la carpeta extraída y la huella recibida. El modificador SoloVerificar valida la distribución sin aprovisionarla.
 2. La aplicación se inicia desde D:\Operaciones-SIGER\Updater\SIGER Updater.exe. El aprovisionamiento crea D:\SIGER-Updater-Datos y conserva intacta la instancia de SIGER.
-3. Con el GO separado de la prueba real, TI crea validacion-autorizada.json en la carpeta protegida del ejecutable. El archivo debe contener exactamente referencia, host, root, zipSha256, distribucionSha256, desdeUtc y hastaUtc. Usa DDN-TEST-SIGER, D:\sigervalidacion, la huella A07 y la huella distribuida. Usa fecha/hora UTC ISO 8601 con sufijo Z. Registra la ventana y la persona autorizada en la bitácora institucional.
-
-Ejemplo de forma, pendiente de completar y aprobar. Los marcadores entre llaves son valores de referencia.
-
-    {
-      "referencia": "VENTANA-APROBADA",
-      "host": "DDN-TEST-SIGER",
-      "root": "D:\\sigervalidacion",
-      "zipSha256": "97c0b0416898e482ac1f6d946ebb4ba2edefe6687312c6055ea35867adf10bc7",
-      "distribucionSha256": "{SHA-256 acordado}",
-      "desdeUtc": "{Inicio UTC con Z}",
-      "hastaUtc": "{Fin UTC con Z}"
-    }
+3. En el equipo de validación, la autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
 
 ## Ejecutar la actualización
 
-1. Desde la ventana de validación, elige **Abrir como cuenta propietaria**. Completa la autenticación en la consola de Windows. En la nueva ventana confirma la cuenta DDN-TEST-SIGER\svc-siger-validacion.
+1. Desde la ventana de validación, elige **Abrir como cuenta propietaria**. Completa la autenticación en la consola de Windows. En la nueva ventana confirma la cuenta DDN-TEST-SIGER\svc-siger-validacion y el resultado **DPAPI acreditada**.
 2. Arrastra SIGER-20261201-091441.zip o usa **Seleccionar ZIP**. Comprueba que la interfaz muestre **Huella A07 conforme**.
-3. Elige **Verificar precondiciones**. Confirma la línea base 0.8.1 / 24, motor propio, modalidad de operación, acceso a DPAPI y espacio libre.
-4. Con la ventana vigente y sin usuarios, confirma **Autorizar parada**. Después de la comprobación, genera el respaldo y ejecuta su ensayo.
+3. Elige **Inspeccionar paquete e instancia**. Revisa las ACL por identidad, SID, máscara, alcance y herencia. Si las aceptas en el equipo temporal de validación, confirma **Aceptar observaciones**. Esto registra los permisos observados y permite comprobar las precondiciones de consulta.
+4. Elige **Verificar precondiciones**. Comprueba 0.8.1 / 24, motor propio, modalidad de operación, DPAPI y espacio libre. Para una prueba visual, abre **Autorizar parada** y elige **Volver**. Para la operación real, confirma con la ventana vigente y sin usuarios. Después de la parada, genera el respaldo y ejecuta su ensayo.
 5. Comprueba la constancia de ensayo y confirma **Autorizar actualización**. La etapa espera el esquema 26 y el diario oficial PENDING_START.
 6. Confirma **Autorizar arranque**. Exige HTTPS UP, versión 0.9.1, esquema 26, diario COMPLETE y la modalidad original. TI registra la revisión funcional de U091-5. Exporta la bitácora.
 7. Conserva el respaldo privado, el esquema de ensayo, el descriptor anterior y los logs. Coordina su retención según el procedimiento del responsable.

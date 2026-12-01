@@ -9,7 +9,8 @@ import sqlite3
 from .contracts import require
 
 FLOW = {
-    "preparar": ("NUEVA", "PREPARADA", 0),
+    "preparar": ("NUEVA", "INSPECCIONADA", 0),
+    "verificar": ("INSPECCIONADA", "PREPARADA", 0),
     "detener": ("PREPARADA", "DETENIDA", 1),
     "respaldar": ("DETENIDA", "RESPALDADA", 2),
     "ensayar": ("RESPALDADA", "ENSAYADA", 3),
@@ -74,13 +75,13 @@ class Journal:
             db.execute("""INSERT INTO jobs(id,status,reference,actor,sid,created,boot,context)
                        VALUES(?,'NUEVA',?,?,?,?,?,?)""",
                        (job, reference, actor, sid, utc(), boot, json.dumps(context, ensure_ascii=False)))
-            self._audit(db, job, None, "CREADA", "Identidad, distribución y referencia de ventana vinculadas.")
+            self._audit(db, job, None, "CREADA", "Identidad, distribución y paquete vinculados.")
             if worker:
                 db.execute("UPDATE jobs SET status='EN_CURSO',stage='preparar',worker_pid=?,worker_time=?,session=? WHERE id=?",
                            (*worker, job))
                 self._audit(db, job, "preparar", "INICIO", "Preparación vinculada a la ejecución.")
 
-    def begin(self, job, stage, worker_pid, worker_time, session, *, authorized):
+    def begin(self, job, stage, worker_pid, worker_time, session, *, authorized, window=None, context=None):
         expected = FLOW[stage][0]
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
@@ -88,8 +89,27 @@ class Journal:
                                    WHERE id=? AND status=?""",
                                 (stage, worker_pid, worker_time, session, job, expected))
             require(result.rowcount == 1, "La etapa solicitada no coincide con el estado persistente.")
+            if window is not None:
+                db.execute("UPDATE jobs SET reference=?,context=? WHERE id=?",
+                           (window["reference"], json.dumps(context, ensure_ascii=False), job))
+                self._audit(db, job, stage, "VENTANA_AUTORIZADA",
+                            f"{window['reference']} · {window['start']} a {window['end']}.")
             self._audit(db, job, stage, "AUTORIZADA" if authorized else "INICIO",
-                        "Solicitud vinculada al SID, instancia, paquete y ventana registrados.")
+                        "Solicitud vinculada al SID, instancia y paquete de la ejecución.")
+
+    def acknowledge_acl(self, job, fingerprint):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status,context,sid,actor FROM jobs WHERE id=?", (job,)).fetchone()
+            require(row and row["status"] == "INSPECCIONADA", "La ejecución no admite la aceptación de ACL.")
+            context = json.loads(row["context"])
+            review = context["aclReview"]
+            require(review["entries"] and review["fingerprint"] == fingerprint and not context.get("aclAccepted"),
+                    "La aceptación no coincide con las observaciones pendientes.")
+            context["aclAccepted"] = fingerprint
+            db.execute("UPDATE jobs SET context=? WHERE id=?", (json.dumps(context, ensure_ascii=False), job))
+            self._audit(db, job, "preparar", "ACL_ACEPTADAS",
+                        f"Validación · {row['actor']} ({row['sid']}) · {len(review['entries'])} concesiones · {fingerprint}.")
 
     def boundary(self, job):
         """Persistir antes del lanzamiento de Update.ps1."""
