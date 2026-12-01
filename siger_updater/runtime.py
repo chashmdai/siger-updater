@@ -16,6 +16,7 @@ import win32process
 import win32security as sec
 import win32ts
 
+from . import VERSION
 from .contracts import Blocked, PROFILES, require, same_path, SHA256
 from .files import digest, local_path, read_json
 
@@ -27,7 +28,7 @@ WRITE = 0x500D0156  # DELETE, WRITE_DAC/OWNER, GENERIC_WRITE/ALL, datos, EA y at
 DELETE_OR_REASSIGN = 0x100D0040
 INHERIT_ONLY = 0x08
 WORK_ROOT = Path(r"D:\SIGER-Updater-Datos")
-INSTALL_ROOT = Path(r"D:\Operaciones-SIGER\Updater")
+INSTALL_ROOT = Path(r"D:\Operaciones-SIGER") / f"Updater-{VERSION}"
 
 
 def sid_text(sid):
@@ -136,7 +137,7 @@ def create_private(path, sid):
 def installation_root():
     require(getattr(sys, "frozen", False), "Modo de desarrollo. Las operaciones requieren el ejecutable protegido.")
     root = local_path(Path(sys.executable).parent)
-    require(root == INSTALL_ROOT, "Ubica la distribución en D:\\Operaciones-SIGER\\Updater con ACL protegidas.")
+    require(root == INSTALL_ROOT, f"Ubica la distribución en {INSTALL_ROOT} con ACL protegidas.")
     assert_acl(root, OPERATING_SYSTEM, ancestors=True)
     return root
 
@@ -144,7 +145,8 @@ def installation_root():
 def verify_installation(root):
     manifest_path = assert_acl(root / "distribucion.json", OPERATING_SYSTEM)
     data = read_json(manifest_path, limit=2_000_000)
-    require(data.get("format") == "SIGER-UPDATER-DIST-1" and data.get("powershell") == "7.7.0",
+    require(data.get("format") == "SIGER-UPDATER-DIST-1" and data.get("version") == VERSION
+            and data.get("powershell") == "7.7.0",
             "Formato o intérprete de la distribución no acreditado.")
     hashes = data.get("files")
     require(isinstance(hashes, dict) and 10 <= len(hashes) <= 4000, "Manifiesto de distribución inválido.")

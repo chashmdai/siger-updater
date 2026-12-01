@@ -8,7 +8,8 @@ param(
 $ErrorActionPreference='Stop'
 $source=(Resolve-Path -LiteralPath $Distribucion).Path
 $ops='D:\Operaciones-SIGER'
-$target=Join-Path $ops 'Updater'
+$version='1.0.2'
+$target=Join-Path $ops "Updater-$version"
 $data='D:\SIGER-Updater-Datos'
 $sidType=[System.Security.Principal.SecurityIdentifier]
 $admins=$sidType::new('S-1-5-32-544')
@@ -24,7 +25,9 @@ function Test-Distribution([string]$Root){
     $manifest=Join-Path $Root 'distribucion.json'
     NoReparse $manifest
     if((Get-FileHash -LiteralPath $manifest).Hash -ine $HuellaManifiesto){throw 'La huella de distribucion no coincide.'}
-    $expected=(Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable).files
+    $metadata=Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json -AsHashtable
+    if($metadata.version -cne $version){throw 'El manifiesto corresponde a otra version del actualizador.'}
+    $expected=$metadata.files
     if(-not $expected -or -not $expected.Contains('SIGER Updater.exe') -or -not $expected.Contains('PowerShell7/pwsh.exe')){
         throw 'Inventario de distribucion incompleto.'
     }
@@ -60,14 +63,18 @@ function New-ProtectedDirectory([string]$Path,$Readers,$Writer){
         throw 'Windows no acredito el propietario y la ACL protegida.'
     }
 }
-function Test-InstalledAcls([string]$Root){
-    $nodes=@(Get-Item -LiteralPath $Root -Force)+@(Get-ChildItem -LiteralPath $Root -Force -Recurse)
+function Test-InstalledAcls([string]$Root,[switch]$SoloRaiz,[string]$PrivadoSid){
+    NoReparse $Root
+    $nodes=@(Get-Item -LiteralPath $Root -Force)
+    if(-not $SoloRaiz){$nodes+=@(Get-ChildItem -LiteralPath $Root -Force -Recurse)}
+    $writers=@($admins.Value,$system.Value,$PrivadoSid)
     foreach($node in $nodes){
         $acl=Get-Acl -LiteralPath $node.FullName
         if($acl.GetOwner($sidType).Value -ne $admins.Value){throw 'Un componente de la distribucion tiene otro propietario.'}
         foreach($ace in $acl.GetAccessRules($true,$true,$sidType)){
             if($ace.AccessControlType -eq 'Allow' -and -not ($ace.PropagationFlags -band 'InheritOnly') -and
-                $ace.IdentityReference.Value -notin @($admins.Value,$system.Value) -and ([long]$ace.FileSystemRights -band 0x500D0156)){
+                $ace.IdentityReference.Value -notin $writers -and
+                ($PrivadoSid -or ([long]$ace.FileSystemRights -band 0x500D0156))){
                 throw 'Un componente permite escritura fuera de las identidades de administracion.'
             }
         }
@@ -79,14 +86,16 @@ if($SoloVerificar){Write-Output "Manifiesto verificado y $count archivos conform
 if($env:COMPUTERNAME -cne 'DDN-TEST-SIGER'){throw 'El aprovisionamiento esta reservado al host local de validacion.'}
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 if(-not [Security.Principal.WindowsPrincipal]::new($identity).IsInRole($admins)){throw 'Ejecuta el aprovisionamiento como administrador.'}
-if((Test-Path -LiteralPath $ops) -or (Test-Path -LiteralPath $data)){throw 'Ya hay carpetas de trabajo. Se preservan intactas.'}
+if(Test-Path -LiteralPath $target){throw 'Esta version ya esta instalada. Se preserva intacta.'}
 $owner=[Security.Principal.NTAccount]::new('DDN-TEST-SIGER\svc-siger-validacion').Translate($sidType)
-New-ProtectedDirectory $ops $users $null
+if(Test-Path -LiteralPath $ops){Test-InstalledAcls $ops -SoloRaiz}
+else {New-ProtectedDirectory $ops $users $null}
+if(Test-Path -LiteralPath $data){Test-InstalledAcls $data -SoloRaiz -PrivadoSid $owner.Value}
 New-ProtectedDirectory $target $users $null
 Get-ChildItem -LiteralPath $source -Force | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $target -Recurse}
 & "$env:SystemRoot\System32\icacls.exe" $target /setowner ('*'+$admins.Value) /T /Q
 if($LASTEXITCODE){throw 'No se pudo establecer la propiedad de la distribucion.'}
 $count=Test-Distribution $target
 Test-InstalledAcls $target
-New-ProtectedDirectory $data $null $owner
+if(-not(Test-Path -LiteralPath $data)){New-ProtectedDirectory $data $null $owner}
 Write-Output "Instalacion protegida verificada. $count archivos. Autorizacion de ventana pendiente."

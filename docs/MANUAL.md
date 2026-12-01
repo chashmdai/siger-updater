@@ -3,12 +3,12 @@
 ## Preparar el equipo
 
 1. TI verifica las huellas del ZIP portable y de distribucion.json contra la evidencia de entrega. Extrae en D: y ejecuta Guias\Aprovisionar-Portable.ps1 con PowerShell 7, la carpeta extraída y la huella recibida. El modificador SoloVerificar valida la distribución sin aprovisionarla.
-2. La aplicación se inicia desde D:\Operaciones-SIGER\Updater\SIGER Updater.exe. El aprovisionamiento crea D:\SIGER-Updater-Datos y conserva intacta la instancia de SIGER.
+2. La aplicación 1.0.2 se inicia desde D:\Operaciones-SIGER\Updater-1.0.2\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
 3. En el equipo de validación, la autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
 
 ## Ejecutar la actualización
 
-1. Desde la ventana de validación, elige **Abrir como cuenta propietaria**. Completa la autenticación en la consola de Windows. En la nueva ventana confirma la cuenta DDN-TEST-SIGER\svc-siger-validacion y el resultado **DPAPI acreditada**.
+1. En la ventana compacta de identificación, elige **Abrir como cuenta propietaria** y completa la autenticación en la consola de Windows. La ventana de identificación se cerrará cuando la aplicación principal se abra con DDN-TEST-SIGER\svc-siger-validacion. Comprueba el resultado automático **DPAPI acreditada**. Si Windows cancela el acceso, el botón se habilita de nuevo.
 2. Arrastra SIGER-20261201-091441.zip o usa **Seleccionar ZIP**. Comprueba que la interfaz muestre **Huella A07 conforme**.
 3. Elige **Inspeccionar paquete e instancia**. Revisa las ACL por identidad, SID, máscara, alcance y herencia. Si las aceptas en el equipo temporal de validación, confirma **Aceptar observaciones**. Esto registra los permisos observados y permite comprobar las precondiciones de consulta.
 4. Elige **Verificar precondiciones**. Comprueba 0.8.1 / 24, motor propio, modalidad de operación, DPAPI y espacio libre. Para una prueba visual, abre **Autorizar parada** y elige **Volver**. Para la operación real, confirma con la ventana vigente y sin usuarios. Después de la parada, genera el respaldo y ejecuta su ensayo.

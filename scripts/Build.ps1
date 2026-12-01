@@ -11,6 +11,8 @@ $env:PYTHONDONTWRITEBYTECODE='1'
 $env:PYTHONNOUSERSITE='1'
 $env:PYTHONHASHSEED='0'
 $python="$root\.venv\Scripts\python.exe"
+$version=& $python -c 'from siger_updater import VERSION; print(VERSION)'
+if($LASTEXITCODE -or $version -notmatch '^\d+\.\d+\.\d+$'){throw 'Version del actualizador no valida.'}
 $stable='7.7.0'
 $sha='7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f'
 $zip="$root\.tools\downloads\PowerShell-$stable-win-x64.zip"
@@ -54,17 +56,16 @@ foreach($file in (Get-ChildItem -LiteralPath $bundle -File -Recurse | Sort-Objec
     $relative=$file.FullName.Substring($bundle.Length+1).Replace('\','/')
     $index[$relative]=(Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()
 }
-[ordered]@{format='SIGER-UPDATER-DIST-1';powershell=$stable;files=$index} | ConvertTo-Json -Depth 4 |
+[ordered]@{format='SIGER-UPDATER-DIST-1';version=$version;powershell=$stable;files=$index} | ConvertTo-Json -Depth 4 |
     Set-Content -Encoding utf8 -LiteralPath "$bundle\distribucion.json"
 $manifest=(Get-FileHash -LiteralPath "$bundle\distribucion.json").Hash.ToLowerInvariant()
 $exe=Start-Process -FilePath "$bundle\SIGER Updater.exe" -ArgumentList '--version' -PassThru -WorkingDirectory $bundle -WindowStyle Hidden
 if(-not $exe.WaitForExit(30000) -or $exe.ExitCode -ne 0){throw 'El ejecutable portable no supero la prueba de salida.'}
 $gui=Start-Process -FilePath "$bundle\SIGER Updater.exe" -ArgumentList '--comprobar-interfaz' -PassThru -WorkingDirectory $bundle -WindowStyle Hidden
 if(-not $gui.WaitForExit(30000) -or $gui.ExitCode -ne 0){throw 'La interfaz congelada no supero la prueba de carga.'}
-[pscustomobject]@{distribucion=$bundle;manifiestoSha256=$manifest;archivos=$index.Count;PowerShell=$stable}|ConvertTo-Json |
+[pscustomobject]@{version=$version;distribucion=$bundle;manifiestoSha256=$manifest;archivos=$index.Count;PowerShell=$stable}|ConvertTo-Json |
     Set-Content -Encoding utf8 -LiteralPath "$dist\resultado-build.json"
 if(-not $SinZip){
-    $version=& $python -c 'from siger_updater import VERSION; print(VERSION)'
     $artifact="$dist\SIGER-Updater-$version-win-x64.zip"
     Compress-Archive -LiteralPath $bundle -DestinationPath $artifact -CompressionLevel Optimal
     Get-FileHash -LiteralPath $artifact

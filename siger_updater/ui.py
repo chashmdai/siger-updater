@@ -970,9 +970,12 @@ def launch(*, smoke=False, handoff=None):
     app.setOrganizationName("Defensoría de la Niñez")
     configure(app)
     profile, sid, _, owner = facts_for_operator()
-    if handoff is not None:
-        if smoke:
+    if smoke:
+        if handoff is not None:
             return 2
+        previews = (AuthWindow(profile, sid), Window(preview=True))
+        return 0 if all(not preview.grab().isNull() for preview in previews) else 3
+    if handoff is not None:
         try:
             require_owner_session()
             window = Window()
@@ -983,9 +986,7 @@ def launch(*, smoke=False, handoff=None):
         except Exception:
             return 2
     else:
-        window = Window(preview=smoke) if owner else AuthWindow(profile, sid)
-        if smoke:
-            return 0 if not window.grab().isNull() else 3
+        window = Window() if owner else AuthWindow(profile, sid)
         window.show()
     if owner:
         QTimer.singleShot(0, window.start_identity)

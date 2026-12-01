@@ -8,6 +8,8 @@ La fuente de SIGER se lee en C:\sigera. Las operaciones recurren a originales ve
 
 Runas.exe /profile abre otra instancia de la aplicación. La interfaz que solicita el cambio nunca recibe ni captura la contraseña. Dentro del supervisor se verifica el SID de la cuenta conocida, el perfil cargado, la colmena HKEY_USERS y la ausencia de pertenencia a Administradores, incluso en token filtrado. Se exige el resultado completo de Test-ServiceIdentity.ps1. El adaptador oficial usa sus temporales privados de MySQL. El código Python sólo revisa nombres y ACL en el directorio temporal.
 
+La ventana compacta de identificación coordina el traspaso con un evento local de Windows por intento. La nueva interfaz confirma el traspaso tras verificar el perfil propietario y la distribución. La sonda de identidad trabaja en su carpeta privada y queda fuera del mutex operativo y del diario de actualizaciones. La exclusión entre operaciones de todas las sesiones se conserva con el mismo mutex global.
+
 ## D03 · Autorización y roles
 
 El binario restringe el host y la raíz. El perfil de producción es declarativo y su ejecución queda bloqueada. El inicio de sesión y la autenticación DPAPI se acreditan antes de autorizar la ventana. La confirmación de parada registra en el diario una referencia, inicio UTC y término UTC vinculados al SID, equipo, raíz, paquete y distribución. TI conserva el control de escritura de la carpeta del binario. La cuenta propietaria confirma por separado la parada, migración y arranque. Para una cuenta de servicio compartida, la identidad de la persona se vincula por el registro institucional.
@@ -28,7 +30,7 @@ SQLite confirma cada transición con sincronización completa. El mutex global e
 
 ## D05 · Confinamiento, integridad y evidencia
 
-Los binarios se copian a una carpeta de administración bajo D:\Operaciones-SIGER\Updater. El registro local y los trabajos se escriben bajo D:\SIGER-Updater-Datos con acceso de la cuenta propietaria, SYSTEM y Administradores. Las rutas canónicas, ACL, huellas, ejecutables y árbol de candidatas se comprueban antes de continuar. Los lanzamientos usan rutas y argumentos explícitos. Para Java y MySQL se comprueba el firmante Authenticode y se revisan los permisos de sus binarios y dependencias. El anfitrión del servicio se coteja con su constancia oficial.
+Los binarios se copian a una carpeta de administración por versión bajo D:\Operaciones-SIGER. El registro local y los trabajos se escriben bajo D:\SIGER-Updater-Datos con acceso de la cuenta propietaria, SYSTEM y Administradores. Las rutas canónicas, ACL, huellas, ejecutables y árbol de candidatas se comprueban antes de continuar. Los lanzamientos usan rutas y argumentos explícitos. Para Java y MySQL se comprueba el firmante Authenticode y se revisan los permisos de sus binarios y dependencias. El anfitrión del servicio se coteja con su constancia oficial.
 
 En el equipo físico temporal DDN-TEST-SIGER, el operador puede aceptar una lista exacta de concesiones observadas en la instancia, Java y MySQL. El diario conserva los SID, máscaras, ruta y carácter directo o heredado, huella y alcance de la aceptación. Una concesión directa nueva o un cambio en las categorías heredadas observadas detiene el flujo. Las ACL del ejecutable, custodia, candidato, respaldo y ensayo son obligatorias. La aceptación registra el riesgo de modificación concurrente por otras identidades en la instancia.
 
