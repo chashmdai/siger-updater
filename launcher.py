@@ -50,6 +50,7 @@ def main():
     parser = argparse.ArgumentParser(prog="SIGER Updater")
     parser.add_argument("--version", action="store_true")
     parser.add_argument("--comprobar-interfaz", action="store_true")
+    parser.add_argument("--auth-handoff")
     parser.add_argument("--worker")
     parser.add_argument("--source", type=Path)
     parser.add_argument("--job")
@@ -64,11 +65,13 @@ def main():
             print(VERSION)
         return 0
     if args.worker:
+        if args.auth_handoff is not None:
+            parser.error("El traspaso de autenticación pertenece a la interfaz.")
         return worker(args)
     if any((args.source, args.job, args.confirm, args.request, args.acl_confirm, args.reference, args.window_end)):
         parser.error("Argumentos reservados para el supervisor.")
     from siger_updater.ui import launch
-    return launch(smoke=args.comprobar_interfaz)
+    return launch(smoke=args.comprobar_interfaz, handoff=args.auth_handoff)
 
 
 if __name__ == "__main__":

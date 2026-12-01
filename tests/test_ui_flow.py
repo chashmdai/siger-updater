@@ -12,19 +12,42 @@ def click_text(widget, label):
     return next(item for item in widget.findChildren(QPushButton) if item.text() == label)
 
 
-def test_visual_gate_allows_native_logon_without_operation_policy(monkeypatch, tmp_path):
+def test_auth_window_handles_cancel_retry_and_success(monkeypatch, tmp_path):
     application = QApplication.instance() or QApplication([])
-    monkeypatch.setattr(ui, "facts_for_operator", lambda: (VALIDATION, "sid", "habitual", False))
     monkeypatch.setattr(ui, "installation_root", lambda: tmp_path)
     monkeypatch.setattr(ui, "verify_installation", lambda _: "hash")
-    window = ui.Window(preview=True)
+    monkeypatch.setattr(ui, "load_snapshot", lambda _: __import__("pytest").fail("La ventana de acceso leyó el diario."))
+    attempts = []
+
+    class Trial:
+        def __init__(self, account, sid):
+            self.result = "prompt"
+            self.closed = False
+            attempts.append(self)
+
+        def poll(self):
+            return self.result
+
+        def close(self):
+            self.closed = True
+
+    monkeypatch.setattr(ui, "Handoff", Trial)
+    window = ui.AuthWindow(VALIDATION, "sid")
+    window.show()
     assert window.primary.isEnabled() and window.primary.text() == "Abrir como cuenta propietaria"
-    assert "Sin autorización" in window.footer.text()
-    actions = []
-    monkeypatch.setattr(window, "switch_account", lambda: actions.append("runas"))
-    window.advance()
-    assert actions == ["runas"]
-    window.close()
+    window.start_auth()
+    window.start_auth()
+    assert len(attempts) == 1 and not window.primary.isEnabled()
+    attempts[0].result = "failed"
+    window.poll_auth()
+    assert window.primary.isEnabled() and attempts[0].closed and window.isVisible()
+    window.start_auth()
+    attempts[1].result = "loading"
+    window.poll_auth()
+    assert window.isVisible()
+    attempts[1].result = "ready"
+    window.poll_auth()
+    assert not window.isVisible() and attempts[1].closed
     assert application is not None
 
 
@@ -59,6 +82,23 @@ def test_stop_preview_can_be_closed_without_invoking_supervisor(monkeypatch, tmp
     monkeypatch.setattr(window, "spawn_worker", lambda *args: launched.append(args))
     window.advance()
     assert window.primary.text() == "Autorizar parada" and launched == []
+    monkeypatch.setattr(window, "owner", False)
+    window.close()
+    assert application is not None
+
+
+def test_owner_automatic_identity_cannot_start_twice(monkeypatch, tmp_path):
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(ui, "facts_for_operator", lambda: (VALIDATION, "sid", "owner", True))
+    monkeypatch.setattr(ui, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(ui, "verify_installation", lambda _: "hash")
+    window = ui.Window(preview=True)
+    launched = []
+    monkeypatch.setattr(ui.subprocess, "Popen", lambda command, **kwargs: launched.append(command))
+    window.start_identity()
+    window.start_identity()
+    window.advance()
+    assert len(launched) == 1 and launched[0][2] == "identidad"
     monkeypatch.setattr(window, "owner", False)
     window.close()
     assert application is not None

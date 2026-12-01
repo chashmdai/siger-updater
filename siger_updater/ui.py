@@ -17,10 +17,11 @@ import win32ts
 from . import VERSION
 from .contracts import Blocked, SOURCE_SCHEMA, SOURCE_VERSION, TARGET_SCHEMA, TARGET_VERSION, ZIP_HASH, ZIP_NAME
 from .files import read_json, trusted_zip
+from .handoff import Handoff, signal_ready
 from .journal import FLOW, Journal
 from .operations import (
     CRITICAL, DATABASE, WORKSPACE, export_evidence, facts_for_operator,
-    latest_notice, load_snapshot, observed_worker, root_access, shell51,
+    latest_notice, load_snapshot, observed_worker, require_owner_session, root_access,
 )
 from .runtime import installation_root, verify_installation
 
@@ -266,6 +267,72 @@ class AclDialog(QDialog):
         layout.addLayout(bottom)
 
 
+class AuthWindow(QMainWindow):
+    def __init__(self, profile, sid):
+        super().__init__()
+        self.profile = profile
+        self.sid = sid
+        self.attempt = None
+        self.setWindowTitle("SIGER Updater · Identificación")
+        self.setWindowIcon(icon())
+        self.setFixedWidth(450)
+        panel = QWidget()
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(26, 24, 26, 24)
+        layout.setSpacing(12)
+        layout.addWidget(label("SIGER Updater", "h1"))
+        layout.addWidget(label(f"{profile.label} · {profile.host}" if profile else "Equipo no reconocido", "meta"))
+        self.message = label("Windows abrirá la sesión de la cuenta propietaria.", "muted", wrap=True)
+        layout.addWidget(self.message)
+        self.primary = button("Abrir como cuenta propietaria", self.start_auth, "primary")
+        layout.addWidget(self.primary)
+        self.setCentralWidget(panel)
+        self.timer = QTimer(self)
+        self.timer.setInterval(150)
+        self.timer.timeout.connect(self.poll_auth)
+        try:
+            if not profile or not profile.enabled:
+                raise Blocked("El entorno detectado está bloqueado.")
+            verify_installation(installation_root())
+        except Exception as error:
+            self.primary.setEnabled(False)
+            self.message.setText(str(error) if isinstance(error, Blocked) else "Revisa la instalación protegida.")
+
+    def start_auth(self):
+        if self.attempt is not None or not self.primary.isEnabled():
+            return
+        try:
+            self.attempt = Handoff(self.profile.account, self.sid)
+            self.primary.setEnabled(False)
+            self.message.setText("Completa el inicio de sesión en la consola de Windows.")
+            self.timer.start()
+        except Exception:
+            self.message.setText("Windows no pudo abrir el inicio de sesión. Puedes volver a intentarlo.")
+
+    def poll_auth(self):
+        if not self.attempt:
+            return
+        state = self.attempt.poll()
+        if state == "loading":
+            self.message.setText("Abriendo SIGER Updater con la cuenta propietaria…")
+        elif state == "ready":
+            self.close()
+        elif state == "failed":
+            self._close_attempt()
+            self.primary.setEnabled(True)
+            self.message.setText("El inicio de sesión se canceló o no se completó. Puedes volver a intentarlo.")
+
+    def _close_attempt(self):
+        self.timer.stop()
+        if self.attempt is not None:
+            self.attempt.close()
+            self.attempt = None
+
+    def closeEvent(self, event):
+        self._close_attempt()
+        super().closeEvent(event)
+
+
 class Window(QMainWindow):
     def __init__(self, *, preview=False):
         super().__init__()
@@ -294,8 +361,14 @@ class Window(QMainWindow):
             self.timer.timeout.connect(self.poll)
             self.timer.start()
             QTimer.singleShot(0, self.poll)
-            if self.ready and self.owner:
-                QTimer.singleShot(150, lambda: self.spawn_worker("identidad") if not self.request else None)
+
+    def start_identity(self):
+        if self.ready and self.owner and not self.request and not self.identity_ok:
+            try:
+                self.spawn_worker("identidad")
+            except (OSError, Blocked):
+                self.observation = "Windows no inició la comprobación DPAPI. Puedes volver a intentarlo."
+                self.render()
 
     def _layout(self):
         base = QWidget()
@@ -538,17 +611,15 @@ class Window(QMainWindow):
         if acl_pending and stage == "verificar" and not self.request:
             message = "Revisa y acepta las observaciones de ACL para continuar en validación."
         self.checkline.setText(message)
-        if not self.owner and self.ready:
-            self.primary.setText("Abrir como cuenta propietaria")
-        elif self.ready and not self.identity_ok:
+        if self.ready and not self.identity_ok:
             self.primary.setText("Comprobar DPAPI")
         elif acl_pending and stage == "verificar":
             self.primary.setText("Revisar observaciones de ACL")
         else:
             self.primary.setText(ACTIONS[stage][0] if stage else "Ejecución finalizada" if complete else "Continuación bloqueada")
         self.primary.setEnabled(
-            self.ready and not self.request and (not self.owner or not self.identity_ok
-                                                or bool(stage and (stage != "preparar" or self.source)))
+            self.ready and self.owner and not self.request and (
+                not self.identity_ok or bool(stage and (stage != "preparar" or self.source)))
         )
         window = context.get("window")
         self.footer.setText(f"Ventana {window['reference']}" if window else
@@ -574,13 +645,10 @@ class Window(QMainWindow):
 
     def advance(self):
         self._refresh_gate()
-        if not self.ready:
-            return
-        if not self.owner:
-            self.switch_account()
+        if not self.ready or not self.owner or self.request:
             return
         if not self.identity_ok:
-            self.spawn_worker("identidad")
+            self.start_identity()
             return
         stage = self.current_stage()
         if not stage:
@@ -603,17 +671,6 @@ class Window(QMainWindow):
             self.observation = "Windows no inició el supervisor. Revisa la instalación protegida."
             self.render()
 
-    def switch_account(self):
-        try:
-            system = shell51().parents[2]
-            self.child = subprocess.Popen([str(system / "runas.exe"), "/profile", f"/user:{self.profile.account}",
-                                           subprocess.list2cmdline([sys.executable])],
-                                          creationflags=subprocess.CREATE_NEW_CONSOLE, shell=False)
-            self.observation = "Completa el inicio de sesión en la consola de Windows."
-        except OSError:
-            self.observation = "Windows no pudo abrir el inicio de sesión con la cuenta propietaria."
-        self.render()
-
     def review_acl(self):
         context = self.job["context"]
         review = context["aclReview"]
@@ -623,6 +680,8 @@ class Window(QMainWindow):
             self.spawn_worker("aceptar-acl", ["--acl-confirm", review["fingerprint"]])
 
     def spawn_worker(self, stage, extra=()):
+        if self.request is not None:
+            return
         request = uuid.uuid4().hex
         command = [sys.executable, "--worker", stage, "--request", request]
         if stage == "preparar":
@@ -642,13 +701,7 @@ class Window(QMainWindow):
         self.render()
 
     def poll(self):
-        if not self.owner:
-            if self.child and self.child.poll() is not None and self.child.returncode:
-                self.observation = "Windows no confirmó el inicio de sesión alternativo."
-                self.child = None
-                self.render()
-            return
-        if not self.distr:
+        if not self.owner or not self.distr:
             return
         try:
             self.job, self.events = load_snapshot(self.sid)
@@ -667,7 +720,7 @@ class Window(QMainWindow):
             if self.job and self.job["status"] == "EN_CURSO":
                 self.observation = latest_notice(self.job, self.events)
                 when = (self.job["id"], self.job["worker_time"])
-                if not self.request and when not in self.reconciled and not observed_worker(self.job):
+                if self.identity_ok and not self.request and when not in self.reconciled and not observed_worker(self.job):
                     self.reconciled.add(when)
                     self.spawn_worker("reconciliar")
             self.render()
@@ -726,14 +779,30 @@ class Window(QMainWindow):
         super().closeEvent(event)
 
 
-def launch(*, smoke=False):
+def launch(*, smoke=False, handoff=None):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("SIGER Updater")
     app.setOrganizationName("Defensoría de la Niñez")
     app.setStyle("Fusion")
     app.setStyleSheet(STYLE)
-    window = Window(preview=smoke)
-    if smoke:
-        return 0 if not window.grab().isNull() else 3
-    window.show()
+    profile, sid, _, owner = facts_for_operator()
+    if handoff is not None:
+        if smoke:
+            return 2
+        try:
+            require_owner_session()
+            window = Window()
+            if not window.ready:
+                return 2
+            window.show()
+            signal_ready(handoff)
+        except Exception:
+            return 2
+    else:
+        window = Window(preview=smoke) if owner else AuthWindow(profile, sid)
+        if smoke:
+            return 0 if not window.grab().isNull() else 3
+        window.show()
+    if owner:
+        QTimer.singleShot(0, window.start_identity)
     return app.exec()

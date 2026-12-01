@@ -92,3 +92,21 @@ def test_supervisor_separates_inspection_acl_and_authorization(tmp_path, monkeyp
     job, events = snapshot(custody / operations.DATABASE)
     assert job["status"] == "DETENIDA" and calls[-1] == "detener"
     assert any(event["kind"] == "VENTANA_AUTORIZADA" for event in events)
+
+
+def test_identity_does_not_acquire_mutex_or_create_operational_journal(monkeypatch, tmp_path):
+    sid, actor, _ = current_identity()
+    base = tmp_path / "private"
+    create_private(base, sid)
+    monkeypatch.setattr(operations, "require_owner_session", lambda: (VALIDATION, sid, actor))
+    monkeypatch.setattr(operations, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(operations, "verify_installation", lambda _: "distribution")
+    monkeypatch.setattr(operations, "root_access", lambda _: base)
+    monkeypatch.setattr(operations, "instance_lock", lambda _: pytest.fail("DPAPI usó el mutex operativo."))
+    monkeypatch.setattr(operations, "probe_identity", lambda adapter, actual, name: 1)
+    notices = []
+    operations.execute("identidad", notifier=notices.append)
+    operations.execute("identidad", notifier=notices.append)
+    assert len(notices) == 2 and all("DPAPI acreditada" in message for message in notices)
+    assert len(list(base.glob("identidad-*"))) == 2
+    assert not (base / operations.DATABASE).exists()

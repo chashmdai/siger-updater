@@ -375,17 +375,30 @@ class Operation:
         require(not any((root / "tmp").glob("client-*.cnf")), "Quedó un temporal de MySQL pendiente de revisión.")
 
 
-def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmation=None,
-            reference=None, window_end=None, notifier=lambda _: None):
+def require_owner_session():
     profile, sid, actor, owner = facts_for_operator()
     require(profile is VALIDATION and profile.enabled, "Entorno bloqueado. Solo se admite validación local.")
     require(owner and sid == account_sid(profile.account), "Abre el actualizador con la cuenta propietaria.")
     assert_loaded_profile(sid)
     require(profile.address in validation_address(), "La dirección local de validación no coincide.")
+    return profile, sid, actor
+
+
+def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmation=None,
+            reference=None, window_end=None, notifier=lambda _: None):
+    profile, sid, actor = require_owner_session()
     require(stage in {*FLOW, "identidad", "aceptar-acl", "reconciliar"}, "Etapa no reconocida.")
     installation = installation_root()
     distr = verify_installation(installation)
     base = root_access(sid)
+    if stage == "identidad":
+        folder = base / f"identidad-{uuid.uuid4().hex}"
+        create_private(folder, sid)
+        create_private(folder / "temp", sid)
+        adapter = Adapter(shell51(), None, Path(profile.root), folder, lambda *_: None)
+        total = probe_identity(adapter, sid, actor)
+        notifier(f"DPAPI acreditada · perfil Windows cargado · {total} de {total} archivos CLIXML descifrados.")
+        return
     with instance_lock(sid) as abandoned:
         previous, events = load_snapshot(sid)
         path = base / DATABASE
@@ -397,14 +410,6 @@ def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmat
             require(not observed_worker(previous), "El supervisor anterior sigue activo.")
             journal.block(previous["id"], latest_notice(previous, events), interrupted=True)
             notifier("Ejecución interrumpida. Se preservaron las evidencias.")
-            return
-        if stage == "identidad":
-            folder = base / f"identidad-{uuid.uuid4().hex}"
-            create_private(folder, sid)
-            create_private(folder / "temp", sid)
-            adapter = Adapter(shell51(), None, Path(profile.root), folder, lambda *_: None)
-            total = probe_identity(adapter, sid, actor)
-            notifier(f"DPAPI acreditada · perfil Windows cargado · {total} de {total} archivos CLIXML descifrados.")
             return
         if stage == "reconciliar":
             if previous and previous["status"] in {v[1] for v in FLOW.values() if v[1] != "COMPLETA"}:
