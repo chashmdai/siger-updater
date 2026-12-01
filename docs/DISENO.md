@@ -1,7 +1,15 @@
-# Diseño de la consola operativa
+# Diseño visual de SIGER Updater
 
-Organización elegida en el GO. La secuencia lateral permite ubicar el próximo cambio irreversible. La ficha principal muestra la comparación de instalada y candidata, la evidencia necesaria y la acción vigente. La consola permanece debajo de la decisión y conserva texto seleccionable.
+La vista principal adopta la estructura del SIGER institucional en una operación de escritorio. La franja con el entorno permanece visible. El lateral blanco reúne el emblema, la secuencia de etapas y la identidad Windows. El área de trabajo agrupa la comparación de releases, el ZIP y la acción vigente. Las pestañas Evidencias y Consola forman parte de la misma superficie.
 
-La adaptación toma el azul profundo #146A8B, superficies blancas y fondos #F4F8FA de la referencia institucional. Azul oscuro #142C3A y tinta #253D4B organizan jerarquía. Los estados usan texto y color con contraste verificable. Tipografía Segoe UI y Consolas para huellas y consola.
+El área de trabajo usa Cabin y las superficies de tokens.css. El azul profundo identifica la acción principal. Ámbar señala el entorno de validación y permisos por revisar. Verde acompaña resultados acreditados y ciruela roja se reserva para confirmaciones críticas y bloqueos. La cinta de marca mantiene los colores y orden del shell de SIGER. Los iconos complementan rótulos y estados escritos.
 
-Referencia de marca en `C:\sigera\brand\MANUAL_IDENTIDAD_DDN_SIGER_A.md`. La identificación tipográfica permite mantener un encabezado compacto en la sesión RDP. La pantalla usa controles nativos accedidos por teclado, una zona de selección y arrastre, y confirmaciones enfocadas en la etapa.
+La identificación es una ventana compacta con el emblema institucional y un único botón de acceso. El aviso entre ese botón y el encabezado indica el estado de Windows. El resultado final mantiene visible la transición de versiones y reúne las evidencias de la candidata y de su arranque.
+
+## Recursos incorporados
+
+- Emblema original de SIGER desde frontend/src/assets/emblema-320.png, sobre fondo blanco y con proporciones intactas.
+- Cabin desde frontend/src/assets/fonts/cabin-latin-wght.woff2, descomprimida a TrueType para Qt y distribuida con OFL-Cabin.txt. Se carga de forma local.
+- Iconos de la versión de Lucide usada en el frontend de SIGER, incluidos con su licencia. La geometría se conserva y la tinta sigue el estado del control.
+
+Referencias de solo lectura en C:\sigera. Se revisaron el manual de brand, los tokens, el shell, Login, Icon, los estilos de componentes y los diálogos del frontend. Las capturas se generan a partir de los widgets reales con Windows y estados de prueba mediante scripts/Render-UI.py.

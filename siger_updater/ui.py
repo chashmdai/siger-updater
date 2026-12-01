@@ -6,11 +6,11 @@ import subprocess
 import sys
 import uuid
 
-from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
-from PySide6.QtGui import QFont, QIcon, QPixmap, QPainter, QColor, QPen
+from PySide6.QtCore import QDateTime, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QDateTimeEdit, QDialog, QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel,
-    QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QApplication, QCheckBox, QDateTimeEdit, QDialog, QFileDialog, QFrame,
+    QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMainWindow, QPlainTextEdit, QProgressBar,
+    QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget,
 )
 import win32ts
 
@@ -24,6 +24,7 @@ from .operations import (
     latest_notice, load_snapshot, observed_worker, require_owner_session, root_access,
 )
 from .runtime import installation_root, verify_installation
+from .theme import DANGER, MUTED, OK, PRIMARY, THREAD, WARN, app_icon, configure, emblem, glyph, icon_for
 
 STAGES = [
     ("preparar", "Paquete y precondiciones"),
@@ -42,52 +43,7 @@ ACTIONS = {
     "actualizar": ("Autorizar actualización", "Se aplicarán V25 y V26 con el JAR de 0.9.1. El arranque requiere otra autorización."),
     "arrancar": ("Autorizar arranque", "El script oficial acreditará salud HTTPS, versión 0.9.1 y esquema 26."),
 }
-STYLE = """
-QMainWindow, QWidget#canvas, QDialog { background: #f4f8fa; color: #142c3a; }
-QWidget { color: #142c3a; font-family: "Segoe UI"; font-size: 13px; }
-QFrame#masthead { background: #142c3a; }
-QFrame#masthead QLabel { color: #ffffff; }
-QLabel#product { font-size: 23px; font-weight: 660; }
-QFrame#masthead QLabel#subtle { color: #b7d3dd; font-size: 12px; }
-QLabel#context { font-size: 14px; font-weight: 650; }
-QFrame#sidenav { background: #e9f1f5; border: 1px solid #d8e6eb; border-radius: 10px; }
-QFrame#sheet, QFrame#work { background: #ffffff; border: 1px solid #d8e6eb; border-radius: 10px; }
-QFrame#divider { background: #d7e5eb; min-height: 1px; max-height: 1px; }
-QLabel#h1 { font-size: 28px; font-weight: 680; }
-QLabel#h2 { font-size: 16px; font-weight: 650; }
-QLabel#muted { color: #496371; }
-QLabel#meta { color: #45616f; font-weight: 630; }
-QLabel#version { font-size: 31px; font-weight: 700; color: #142c3a; }
-QLabel#candidate { font-size: 31px; font-weight: 700; color: #146a8b; }
-QLabel#health { color: #1c6551; font-weight: 600; }
-QLabel#alert { color: #8f3d24; font-weight: 600; }
-QFrame#step { border-radius: 7px; }
-QFrame#step[active="true"] { background: #d4e8ef; }
-QLabel#stepText[active="true"] { color: #134e67; font-weight: 650; }
-QLabel#stepIndex { background: #f8fbfc; color: #47626f; border: 1px solid #c4d6de;
-                   border-radius: 12px; font-weight: 640; }
-QLabel#stepIndex[active="true"] { background: #146a8b; color: white; border-color: #146a8b; }
-QLabel#stepIndex[done="true"] { background: #dceee6; color: #1c6551; border-color: #aed7c5; }
-QFrame#drop { background: #f4fafc; border: 1px dashed #6e9db0; border-radius: 8px; }
-QFrame#drop[hovering="true"] { background: #e0f2fa; border: 2px solid #146a8b; }
-QPushButton { border: 1px solid #b8ccd5; background: #ffffff; border-radius: 6px;
-              padding: 7px 13px; font-weight: 620; min-height: 19px; }
-QPushButton:hover { background: #ecf6fa; border-color: #5d96ae; }
-QPushButton:pressed { background: #d9edf3; }
-QPushButton:disabled { background: #edf2f4; color: #5d7180; border-color: #d1dde3; }
-QPushButton#primary { background: #146a8b; color: #ffffff; border-color: #146a8b; }
-QPushButton#primary:hover { background: #105a77; }
-QPushButton#primary:pressed { background: #0c455c; }
-QPushButton#primary:disabled { background: #dce8ee; color: #42606f; border-color: #dce8ee; }
-QPushButton:focus, QCheckBox:focus { border: 2px solid #0e5674; }
-QLineEdit, QDateTimeEdit { background: white; border: 1px solid #b8ccd5; border-radius: 5px; padding: 5px; }
-QLineEdit:focus, QDateTimeEdit:focus { border: 2px solid #0e5674; }
-QPlainTextEdit#terminal { background: #162e3c; color: #e0eff4; border: 0; border-radius: 7px;
-                         padding: 10px; selection-background-color: #387592; }
-QPlainTextEdit#terminal:focus { border: 2px solid #408faf; }
-QProgressBar { background: #d7e5eb; border: 0; border-radius: 3px; min-height: 6px; max-height: 6px; }
-QProgressBar::chunk { background: #146a8b; border-radius: 3px; }
-"""
+STEP_ICONS = ("FileArchive", "Square", "Database", "FolderCheck", "ArrowDownToLine", "Activity")
 
 
 def label(text="", role="", *, wrap=False, parent=None):
@@ -98,10 +54,13 @@ def label(text="", role="", *, wrap=False, parent=None):
     return widget
 
 
-def button(text, action, role=""):
+def button(text, action, role="", *, symbol=None):
     widget = QPushButton(text)
     widget.setObjectName(role)
     widget.clicked.connect(action)
+    if symbol:
+        widget.setIcon(icon_for(symbol, 17, "#ffffff" if role in {"primary", "critical"} else PRIMARY))
+        widget.setIconSize(QSize(17, 17))
     return widget
 
 
@@ -112,24 +71,80 @@ def flat(name):
 
 
 def icon():
-    pixmap = QPixmap(64, 64)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    artist = QPainter(pixmap)
-    artist.setRenderHint(QPainter.RenderHint.Antialiasing)
-    artist.setPen(Qt.PenStyle.NoPen)
-    artist.setBrush(QColor("#146a8b"))
-    artist.drawRoundedRect(2, 2, 60, 60, 12, 12)
-    artist.setBrush(Qt.BrushStyle.NoBrush)
-    stroke = QPen(QColor("#ffffff"), 4)
-    stroke.setCapStyle(Qt.PenCapStyle.RoundCap)
-    stroke.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-    artist.setPen(stroke)
-    artist.drawLine(32, 15, 32, 39)
-    artist.drawLine(22, 29, 32, 39)
-    artist.drawLine(42, 29, 32, 39)
-    artist.drawLine(18, 47, 46, 47)
-    artist.end()
-    return QIcon(pixmap)
+    return app_icon()
+
+
+def icon_label(name, size=20, color=PRIMARY):
+    widget = label()
+    widget.setPixmap(glyph(name, size, color))
+    widget.setFixedSize(size, size)
+    widget.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    return widget
+
+
+def tile(name, size=21):
+    box = flat("glyphTile")
+    box.setFixedSize(size + 16, size + 16)
+    center = QHBoxLayout(box)
+    center.setContentsMargins(0, 0, 0, 0)
+    center.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    center.addWidget(icon_label(name, size))
+    return box
+
+
+def style_property(widget, key, value):
+    if widget.property(key) != value:
+        widget.setProperty(key, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+
+
+def pill(text, tone=""):
+    widget = label(text, "pill")
+    style_property(widget, "tone", tone)
+    return widget
+
+
+def brand():
+    block = QWidget()
+    header = QHBoxLayout(block)
+    header.setContentsMargins(0, 0, 0, 0)
+    header.setSpacing(9)
+    mark = label()
+    mark.setPixmap(emblem(38))
+    mark.setAccessibleName("Emblema de la Defensoría de la Niñez")
+    header.addWidget(mark)
+    titles = QVBoxLayout()
+    titles.setSpacing(1)
+    titles.addWidget(label("SIGER Updater", "product"))
+    titles.addWidget(label("Defensoría de la Niñez", "small"))
+    header.addLayout(titles, 1)
+    return block
+
+
+def brand_thread():
+    thread = QWidget()
+    row = QHBoxLayout(thread)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(3)
+    for color in THREAD:
+        line = QFrame()
+        line.setFixedHeight(3)
+        line.setStyleSheet(f"background: {color}; border-radius: 1px;")
+        row.addWidget(line, 1)
+    return thread
+
+
+def environment(profile):
+    banner = flat("environment")
+    line = QHBoxLayout(banner)
+    line.setContentsMargins(10, 7, 10, 7)
+    line.setSpacing(6)
+    line.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    line.addWidget(icon_label("ShieldCheck", 15, WARN))
+    text = f"{profile.label} · {profile.host}" if profile else "Equipo no reconocido"
+    line.addWidget(label(text, "environmentLabel"))
+    return banner
 
 
 class DropArea(QFrame):
@@ -141,15 +156,17 @@ class DropArea(QFrame):
         self.setAcceptDrops(True)
         self.setAccessibleName("Seleccionar paquete ZIP")
         box = QHBoxLayout(self)
-        box.setContentsMargins(16, 11, 16, 11)
+        box.setContentsMargins(13, 10, 13, 10)
+        box.setSpacing(11)
+        box.addWidget(tile("FileArchive", 21))
         text = QVBoxLayout()
         text.setSpacing(3)
-        self.title = label("Arrastra el ZIP oficial o selecciónalo", "meta", wrap=True)
-        self.detail = label(ZIP_NAME, "muted", wrap=True)
+        self.title = label("Arrastra el ZIP oficial o selecciónalo", "railTitle", wrap=True)
+        self.detail = label(ZIP_NAME, "small", wrap=True)
         text.addWidget(self.title)
         text.addWidget(self.detail)
         box.addLayout(text, 1)
-        self.pick = button("Seleccionar ZIP…", self.choose)
+        self.pick = button("Seleccionar ZIP…", self.choose, symbol="Upload")
         box.addWidget(self.pick)
 
     def choose(self):
@@ -175,22 +192,29 @@ class DropArea(QFrame):
             event.acceptProposedAction()
 
     def _hover(self, value):
-        self.setProperty("hovering", value)
-        self.style().unpolish(self)
-        self.style().polish(self)
+        style_property(self, "hovering", value)
 
 
 class Confirm(QDialog):
     def __init__(self, parent, stage, reference, restore):
         super().__init__(parent)
         self.setWindowTitle(ACTIONS[stage][0])
-        self.setFixedWidth(510)
+        self.setFixedWidth(524)
         box = QVBoxLayout(self)
         box.setContentsMargins(24, 22, 24, 22)
-        box.setSpacing(13)
-        box.addWidget(label(ACTIONS[stage][0], "h2"))
+        box.setSpacing(12)
+        heading = QHBoxLayout()
+        heading.setSpacing(10)
+        heading.addWidget(tile("TriangleExclamationPoint" if stage != "arrancar" else "Activity"))
+        heading.addWidget(label(ACTIONS[stage][0], "h2"), 1)
+        box.addLayout(heading)
         box.addWidget(label(ACTIONS[stage][1], wrap=True))
-        box.addWidget(label("Validación · DDN-TEST-SIGER\nSIGER 0.8.1 a 0.9.1", "muted", wrap=True))
+        summary = flat("versionStrip")
+        facts = QHBoxLayout(summary)
+        facts.setContentsMargins(12, 9, 12, 9)
+        facts.addWidget(label("Validación · DDN-TEST-SIGER", "meta"), 1)
+        facts.addWidget(label("0.8.1 → 0.9.1", "meta"))
+        box.addWidget(summary)
         if stage == "detener":
             self.reference = QLineEdit(QDateTime.currentDateTime().toString("'VAL-'yyyyMMdd-HHmmss"))
             self.reference.setAccessibleName("Referencia de la ventana")
@@ -218,7 +242,9 @@ class Confirm(QDialog):
         bottom = QHBoxLayout()
         bottom.addStretch(1)
         cancel = button("Volver", self.reject)
-        approve = button(ACTIONS[stage][0], self.accept, "primary")
+        role = "critical" if stage in {"detener", "actualizar"} else "primary"
+        approve = button(ACTIONS[stage][0], self.accept, role,
+                         symbol="Square" if stage == "detener" else "ArrowRight")
         approve.setEnabled(False)
         approve.setAutoDefault(False)
         cancel.setDefault(True)
@@ -235,22 +261,51 @@ class Confirm(QDialog):
 class AclDialog(QDialog):
     def __init__(self, parent, review, *, can_accept):
         super().__init__(parent)
-        self.resize(735, 520)
+        self.resize(747, min(528, 377 + 34 * len(review["entries"])))
         self.setWindowTitle("Observaciones de ACL · Validación")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 17, 20, 17)
-        layout.addWidget(label("Observaciones de permisos", "h2"))
+        heading = QHBoxLayout()
+        heading.addWidget(tile("ShieldCheck"))
+        heading.addWidget(label("Observaciones de permisos", "h2"), 1)
+        layout.addLayout(heading)
         layout.addWidget(label(
             "Estas concesiones permiten que otras identidades intervengan archivos de la instancia o del motor. "
             "La aceptación queda vinculada a esta ejecución de validación.", "muted", wrap=True))
+        entries = review["entries"]
+        table = QTableWidget(len(entries), 4)
+        table.setHorizontalHeaderLabels(("Ámbito", "Identidad", "Herencia", "Rutas"))
+        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        table.setAccessibleName("Concesiones agrupadas de lectura o escritura")
+        table.setAlternatingRowColors(True)
+        table.setShowGrid(False)
+        table.verticalHeader().hide()
+        table.verticalHeader().setDefaultSectionSize(34)
+        head = table.horizontalHeader()
+        head.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        head.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for index, row in enumerate(entries):
+            for column, value in enumerate((row["scope"], row["identity"],
+                                           "Heredada" if row["inherited"] else "Directa", str(row["count"]))):
+                table.setItem(index, column, QTableWidgetItem(value))
+        layout.addWidget(table, 1)
         contents = QPlainTextEdit()
         contents.setReadOnly(True)
-        contents.setAccessibleName("Concesiones agrupadas de lectura o escritura")
-        contents.setPlainText("\n\n".join(
-            f"{row['scope']} · {row['identity']}\n{row['sid']} · {row['mask']} · "
-            f"{'Heredado' if row['inherited'] else 'Directo'} · {row['count']} rutas comprobadas\n{row['firstPath']}"
-            for row in review["entries"]))
-        layout.addWidget(contents, 1)
+        contents.setAccessibleName("SID, máscara y ruta de la concesión seleccionada")
+        contents.setFixedHeight(92)
+        contents.setObjectName("aclDetails")
+        layout.addWidget(contents)
+
+        def show_detail(index, *_):
+            if index >= 0:
+                row = entries[index]
+                contents.setPlainText(f"SID     {row['sid']}\nMáscara {row['mask']}\nRuta    {row['firstPath']}")
+
+        table.currentCellChanged.connect(show_detail)
+        if entries:
+            table.setCurrentCell(0, 0)
         bottom = QHBoxLayout()
         bottom.addStretch(1)
         cancel = button("Volver", self.reject)
@@ -259,7 +314,7 @@ class AclDialog(QDialog):
         if can_accept:
             check = QCheckBox("Acepto estas observaciones para esta ejecución de validación.")
             layout.addWidget(check)
-            approve = button("Aceptar observaciones", self.accept, "primary")
+            approve = button("Aceptar observaciones", self.accept, "primary", symbol="ShieldCheck")
             approve.setAutoDefault(False)
             approve.setEnabled(False)
             check.toggled.connect(approve.setEnabled)
@@ -275,18 +330,35 @@ class AuthWindow(QMainWindow):
         self.attempt = None
         self.setWindowTitle("SIGER Updater · Identificación")
         self.setWindowIcon(icon())
-        self.setFixedWidth(450)
-        panel = QWidget()
+        self.setFixedWidth(472)
+        self.resize(472, 332)
+        page = QWidget()
+        page.setObjectName("authPage")
+        surface = QVBoxLayout(page)
+        surface.setContentsMargins(0, 0, 0, 0)
+        surface.setSpacing(0)
+        surface.addWidget(environment(profile))
+        panel = flat("authPanel")
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(12)
-        layout.addWidget(label("SIGER Updater", "h1"))
-        layout.addWidget(label(f"{profile.label} · {profile.host}" if profile else "Equipo no reconocido", "meta"))
-        self.message = label("Windows abrirá la sesión de la cuenta propietaria.", "muted", wrap=True)
-        layout.addWidget(self.message)
-        self.primary = button("Abrir como cuenta propietaria", self.start_auth, "primary")
+        layout.setContentsMargins(25, 20, 25, 22)
+        layout.setSpacing(9)
+        layout.addWidget(brand())
+        layout.addWidget(brand_thread())
+        layout.addSpacing(4)
+        layout.addWidget(label("Iniciar sesión", "h1"))
+        layout.addWidget(label(profile.account if profile and profile.enabled else "Acceso restringido", "meta"))
+        self.auth_callout = flat("callout")
+        row = QHBoxLayout(self.auth_callout)
+        row.setContentsMargins(10, 8, 10, 8)
+        self.auth_glyph = icon_label("Lock", 17)
+        row.addWidget(self.auth_glyph, 0, Qt.AlignmentFlag.AlignTop)
+        self.message = label("Ingresa la contraseña en la consola de Windows.", "muted", wrap=True)
+        row.addWidget(self.message, 1)
+        layout.addWidget(self.auth_callout)
+        self.primary = button("Abrir como cuenta propietaria", self.start_auth, "primary", symbol="LogIn")
         layout.addWidget(self.primary)
-        self.setCentralWidget(panel)
+        surface.addWidget(panel, 1)
+        self.setCentralWidget(page)
         self.timer = QTimer(self)
         self.timer.setInterval(150)
         self.timer.timeout.connect(self.poll_auth)
@@ -296,7 +368,12 @@ class AuthWindow(QMainWindow):
             verify_installation(installation_root())
         except Exception as error:
             self.primary.setEnabled(False)
-            self.message.setText(str(error) if isinstance(error, Blocked) else "Revisa la instalación protegida.")
+            self.auth_status(str(error) if isinstance(error, Blocked) else "Revisa la instalación protegida.", error=True)
+
+    def auth_status(self, text, *, error=False):
+        self.message.setText(text)
+        style_property(self.auth_callout, "tone", "warn" if error else "info")
+        self.auth_glyph.setPixmap(glyph("TriangleExclamationPoint" if error else "Lock", 17, WARN if error else PRIMARY))
 
     def start_auth(self):
         if self.attempt is not None or not self.primary.isEnabled():
@@ -304,23 +381,23 @@ class AuthWindow(QMainWindow):
         try:
             self.attempt = Handoff(self.profile.account, self.sid)
             self.primary.setEnabled(False)
-            self.message.setText("Completa el inicio de sesión en la consola de Windows.")
+            self.auth_status("Completa el inicio de sesión en la consola de Windows.")
             self.timer.start()
         except Exception:
-            self.message.setText("Windows no pudo abrir el inicio de sesión. Puedes volver a intentarlo.")
+            self.auth_status("Windows no pudo abrir el inicio de sesión. Puedes volver a intentarlo.", error=True)
 
     def poll_auth(self):
         if not self.attempt:
             return
         state = self.attempt.poll()
         if state == "loading":
-            self.message.setText("Abriendo SIGER Updater con la cuenta propietaria…")
+            self.auth_status("Abriendo SIGER Updater con la cuenta propietaria…")
         elif state == "ready":
             self.close()
         elif state == "failed":
             self._close_attempt()
             self.primary.setEnabled(True)
-            self.message.setText("El inicio de sesión se canceló o no se completó. Puedes volver a intentarlo.")
+            self.auth_status("El inicio de sesión se canceló o no se completó. Puedes volver a intentarlo.", error=True)
 
     def _close_attempt(self):
         self.timer.stop()
@@ -347,8 +424,8 @@ class Window(QMainWindow):
         self.setWindowTitle("SIGER Updater")
         self.setWindowIcon(icon())
         self.setObjectName("window")
-        self.setMinimumSize(850, 640)
-        self.resize(1080, 795)
+        self.setMinimumSize(900, 640)
+        self.resize(1120, 720)
         self._layout()
         self._refresh_gate()
         if not preview:
@@ -374,141 +451,187 @@ class Window(QMainWindow):
         base = QWidget()
         base.setObjectName("canvas")
         self.setCentralWidget(base)
-        page = QVBoxLayout(base)
-        page.setContentsMargins(0, 0, 0, 0)
-        page.setSpacing(0)
-        masthead = flat("masthead")
-        masthead.setFixedHeight(78)
-        mast = QHBoxLayout(masthead)
-        mast.setContentsMargins(24, 12, 24, 12)
-        brand = label()
-        brand.setPixmap(icon().pixmap(38, 38))
-        brand.setAccessibleName("SIGER")
-        mast.addWidget(brand)
-        names = QVBoxLayout()
-        names.setSpacing(0)
-        names.addWidget(label("SIGER Updater", "product"))
-        names.addWidget(label("Defensoría de la Niñez", "subtle"))
-        mast.addLayout(names)
-        mast.addStretch(1)
-        context = QVBoxLayout()
-        context.setSpacing(2)
-        env = self.profile.label if self.profile else "Equipo no reconocido"
-        host = self.profile.host if self.profile else "Modo consulta"
-        self.context = label(f"{env}  /  {host}", "context")
-        self.context.setAlignment(Qt.AlignmentFlag.AlignRight)
-        self.user = label(self.account, "subtle")
-        self.user.setAlignment(Qt.AlignmentFlag.AlignRight)
-        context.addWidget(self.context)
-        context.addWidget(self.user)
-        mast.addLayout(context)
-        page.addWidget(masthead)
+        frame = QVBoxLayout(base)
+        frame.setContentsMargins(0, 0, 0, 0)
+        frame.setSpacing(0)
+        frame.addWidget(environment(self.profile))
 
-        workspace = QWidget()
-        columns = QHBoxLayout(workspace)
-        columns.setContentsMargins(24, 21, 24, 15)
-        columns.setSpacing(17)
-        self.sidebar = flat("sidenav")
-        self.sidebar.setFixedWidth(242)
-        side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(13, 15, 13, 14)
-        side.setSpacing(5)
-        side.addWidget(label("Secuencia de actualización", "h2"))
+        columns = QHBoxLayout()
+        columns.setContentsMargins(0, 0, 0, 0)
+        columns.setSpacing(0)
+        frame.addLayout(columns, 1)
+        rail = flat("rail")
+        rail.setFixedWidth(238)
+        side = QVBoxLayout(rail)
+        side.setContentsMargins(17, 20, 17, 16)
+        side.setSpacing(8)
+        side.addWidget(brand())
+        side.addWidget(brand_thread())
+        side.addSpacing(20)
+        progress_head = QHBoxLayout()
+        progress_head.addWidget(label("Etapas", "railTitle"))
+        progress_head.addStretch()
+        self.progress_text = label("0 de 6", "small")
+        progress_head.addWidget(self.progress_text)
+        side.addLayout(progress_head)
         self.progress = QProgressBar()
+        self.progress.setFixedHeight(6)
         self.progress.setRange(0, len(STAGES))
         self.progress.setTextVisible(False)
         self.progress.setAccessibleName("Etapas completadas")
         side.addWidget(self.progress)
-        side.addSpacing(10)
+        side.addSpacing(7)
         self.steps = []
-        for index, (_, title) in enumerate(STAGES):
+        for index, (_, text) in enumerate(STAGES):
             row = flat("step")
-            row.setFixedHeight(39)
+            row.setFixedHeight(43)
             area = QHBoxLayout(row)
-            area.setContentsMargins(8, 3, 3, 3)
-            area.setSpacing(8)
-            marker = label(str(index + 1), "stepIndex")
-            marker.setFixedSize(24, 24)
-            marker.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            title_widget = label(title, "stepText")
+            area.setContentsMargins(10, 0, 9, 0)
+            area.setSpacing(9)
+            marker = icon_label(STEP_ICONS[index], 19, MUTED)
+            title = label(text, "stepText")
             area.addWidget(marker)
-            area.addWidget(title_widget, 1)
+            area.addWidget(title, 1)
             side.addWidget(row)
-            self.steps.append((row, marker, title_widget))
+            self.steps.append((row, marker, title))
         side.addStretch(1)
-        side.addWidget(label("Producción bloqueada", "alert", wrap=True))
-        columns.addWidget(self.sidebar)
+        side.addWidget(flat("divider"))
+        session = QHBoxLayout()
+        session.setSpacing(8)
+        session.addWidget(icon_label("User", 17, MUTED))
+        self.user = label(self.account.split("\\")[-1], "meta")
+        self.user.setToolTip(self.account)
+        session.addWidget(self.user, 1)
+        side.addLayout(session)
+        self.identity_badge = pill("DPAPI pendiente")
+        side.addWidget(self.identity_badge, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addWidget(label(f"SIGER Updater {VERSION}", "small"))
+        columns.addWidget(rail)
+
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        workspace = QWidget()
+        workspace.setObjectName("workspace")
+        area.setWidget(workspace)
+        columns.addWidget(area, 1)
+        main = QVBoxLayout(workspace)
+        main.setContentsMargins(27, 23, 27, 17)
+        main.setSpacing(15)
+
+        heading = QHBoxLayout()
+        words = QVBoxLayout()
+        words.setContentsMargins(0, 0, 0, 0)
+        words.setSpacing(4)
+        self.heading = label("Preparar actualización", "h1", wrap=True)
+        self.subheading = label("", "muted", wrap=True)
+        words.addWidget(self.heading)
+        words.addWidget(self.subheading)
+        heading.addLayout(words, 1)
+        self.stage_badge = pill("En preparación", "info")
+        heading.addWidget(self.stage_badge, 0, Qt.AlignmentFlag.AlignTop)
+        main.addLayout(heading)
 
         sheet = flat("sheet")
-        main = QVBoxLayout(sheet)
-        main.setContentsMargins(23, 16, 23, 16)
-        main.setSpacing(10)
-        self.heading = label("Preparar actualización", "h1")
-        main.addWidget(self.heading)
-        self.subheading = label("Comprueba el paquete oficial y acredita la instancia de validación.", "muted", wrap=True)
-        main.addWidget(self.subheading)
-        main.addWidget(flat("divider"))
-        versions = QGridLayout()
-        versions.setSpacing(4)
-        versions.setColumnStretch(0, 1)
-        versions.setColumnStretch(1, 1)
-        self.v_inst, self.s_inst = label("Por verificar", "version"), label("Instancia activa", "muted")
-        self.v_next, self.s_next = label("0.9.1", "candidate"), label("Esquema 26 · Entrega A07", "muted")
-        for column, items in enumerate(((label("Instalada", "meta"), self.v_inst, self.s_inst),
-                                        (label("Candidata", "meta"), self.v_next, self.s_next))):
-            for row, widget in enumerate(items):
-                versions.addWidget(widget, row, column)
-        main.addLayout(versions)
-        main.addWidget(flat("divider"))
+        operation = QVBoxLayout(sheet)
+        operation.setContentsMargins(17, 17, 17, 16)
+        operation.setSpacing(12)
+        versions = flat("versionStrip")
+        comparison = QHBoxLayout(versions)
+        comparison.setContentsMargins(18, 12, 18, 12)
+        comparison.setSpacing(17)
+        self.inst_label = label("Instalada", "meta")
+        self.next_label = label("Candidata", "meta")
+        self.v_inst, self.s_inst = label("Por verificar", "version"), label("Instancia activa", "small")
+        self.v_next = label(TARGET_VERSION, "candidate")
+        self.s_next = label(f"Esquema {TARGET_SCHEMA} · Entrega A07", "small")
+        for index, fields in enumerate(((self.inst_label, self.v_inst, self.s_inst),
+                                        (self.next_label, self.v_next, self.s_next))):
+            items = QVBoxLayout()
+            items.setSpacing(0)
+            for item in fields:
+                items.addWidget(item)
+            comparison.addLayout(items, 1)
+            if index == 0:
+                comparison.addWidget(tile("ArrowRight", 20), 0, Qt.AlignmentFlag.AlignVCenter)
+        operation.addWidget(versions)
+
         self.drop = DropArea()
         self.drop.files.connect(self.select)
-        main.addWidget(self.drop)
-
+        operation.addWidget(self.drop)
+        self.notice_frame = flat("callout")
+        notice = QHBoxLayout(self.notice_frame)
+        notice.setContentsMargins(11, 9, 11, 9)
+        notice.setSpacing(8)
+        self.notice_icon = icon_label("Info", 17)
+        notice.addWidget(self.notice_icon, 0, Qt.AlignmentFlag.AlignTop)
         self.checkline = label("", "muted", wrap=True)
-        main.addWidget(self.checkline)
-        self.operational_facts = label("", "meta", wrap=True)
-        self.operational_facts.hide()
-        main.addWidget(self.operational_facts)
-        main.addStretch(1)
+        notice.addWidget(self.checkline, 1)
+        operation.addWidget(self.notice_frame)
+
         actions = QHBoxLayout()
-        actions.setSpacing(7)
-        self.evidence = button("Generar bitácora", self.save_evidence)
-        self.primary = button("Inspeccionar paquete e instancia", self.advance, "primary")
-        self.acl = button("Revisar ACL", self.review_acl)
+        actions.setSpacing(8)
+        self.acl = button("Revisar ACL", self.review_acl, "quiet", symbol="ShieldCheck")
         self.acl.hide()
-        actions.addWidget(self.evidence)
+        self.primary = button("Inspeccionar paquete e instancia", self.advance, "primary", symbol="ArrowRight")
         actions.addWidget(self.acl)
         actions.addStretch(1)
         actions.addWidget(self.primary)
-        main.addLayout(actions)
-        columns.addWidget(sheet, 1)
-        page.addWidget(workspace, 2)
+        operation.addLayout(actions)
+        main.addWidget(sheet)
 
-        console_wrap = QWidget()
-        console = QVBoxLayout(console_wrap)
-        console.setContentsMargins(24, 0, 24, 10)
-        console.setSpacing(4)
-        console_head = QHBoxLayout()
-        console_head.addWidget(label("Consola de ejecución", "h2"), 1)
-        self.expand = button("Ocultar consola", self.toggle)
-        console_head.addWidget(self.expand)
-        console.addLayout(console_head)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(False)
+        self.tabs.setIconSize(QSize(16, 16))
+        evidence_page = QWidget()
+        evidence_layout = QVBoxLayout(evidence_page)
+        evidence_layout.setContentsMargins(13, 8, 13, 9)
+        evidence_layout.setSpacing(0)
+        self.facts = {}
+        for key, symbol, title in (
+            ("paquete", "FileArchive", "Paquete"),
+            ("instancia", "Server", "Instancia y motor"),
+            ("acl", "ShieldCheck", "Permisos de la instancia"),
+            ("respaldo", "Database", "Respaldo"),
+            ("restauracion", "FolderCheck", "Ensayo de restauración"),
+            ("resultado", "CircleCheck", "Resultado"),
+        ):
+            item = flat("factRow")
+            line = QHBoxLayout(item)
+            line.setContentsMargins(5, 7, 5, 7)
+            line.setSpacing(8)
+            line.addWidget(icon_label(symbol, 17, MUTED))
+            caption = label(title, "meta")
+            caption.setMinimumWidth(145)
+            line.addWidget(caption)
+            detail = label("", "factDetail", wrap=True)
+            line.addWidget(detail, 1)
+            item.hide()
+            self.facts[key] = (item, detail)
+            evidence_layout.addWidget(item)
+        evidence_layout.addStretch(1)
+        self.tabs.addTab(evidence_page, icon_for("FileText", 16, MUTED), "Evidencias")
+        console_page = QWidget()
+        log_layout = QVBoxLayout(console_page)
+        log_layout.setContentsMargins(10, 10, 10, 10)
         self.terminal = QPlainTextEdit()
         self.terminal.setReadOnly(True)
         self.terminal.setObjectName("terminal")
         self.terminal.setAccessibleName("Mensajes y resultados de las etapas")
-        self.terminal.setFont(QFont("Consolas", 10))
-        self.terminal.setMinimumHeight(94)
-        self.terminal.setMaximumHeight(160)
+        self.terminal.setMinimumHeight(143)
         self.terminal.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
-        console.addWidget(self.terminal)
-        page.addWidget(console_wrap, 0)
-        footer = QHBoxLayout()
-        footer.setContentsMargins(24, 0, 24, 10)
-        self.footer = label("Modo consulta", "muted")
-        footer.addWidget(self.footer, 1)
-        footer.addWidget(label(f"Versión del actualizador {VERSION}", "muted"))
-        page.addLayout(footer)
+        log_layout.addWidget(self.terminal)
+        self.tabs.addTab(console_page, icon_for("Terminal", 16, MUTED), "Consola")
+        self.evidence = button("Generar bitácora", self.save_evidence, "quiet", symbol="Download")
+        self.tabs.setCornerWidget(self.evidence, Qt.Corner.TopRightCorner)
+        self.tabs.currentChanged.connect(self.fit_evidence)
+        main.addWidget(self.tabs)
+        foot = QHBoxLayout()
+        self.footer = label("", "small")
+        foot.addWidget(self.footer, 1)
+        foot.addWidget(label("Producción bloqueada", "alert"))
+        main.addStretch(1)
+        main.addLayout(foot)
 
     def _refresh_gate(self):
         try:
@@ -547,76 +670,107 @@ class Window(QMainWindow):
     def render(self):
         stage = self.current_stage()
         status = self.job["status"] if self.job else "NUEVA"
-        current = FLOW[stage][2] if stage else -1
-        if self.job and self.job["stage"] and (status == "EN_CURSO" or status.startswith(("BLOQUEADA", "INTERRUMPIDA"))):
-            current = FLOW[self.job["stage"]][2]
-        complete = status == "COMPLETA"
-        self.progress.setValue(len(STAGES) if complete else max(0, current))
-        for index, widgets in enumerate(self.steps):
-            for widget in widgets:
-                widget.setProperty("active", current == index)
-                widget.setProperty("done", complete or 0 <= index < current)
-                widget.style().unpolish(widget)
-                widget.style().polish(widget)
-        self.heading.setText("Actualización verificada" if complete else
-                             "Ejecución bloqueada" if status.startswith(("BLOQUEADA", "INTERRUMPIDA")) else
-                             "Revisar precondiciones" if stage == "verificar" else
-                             STAGES[current][1] if current > 0 else "Preparar actualización")
-        self.subheading.setText(
-            "HTTPS local acreditado · SIGER 0.9.1 · Esquema 26 · Diario oficial COMPLETE" if complete else
-            "La evidencia de esta ejecución se conserva para diagnóstico." if status.startswith(("BLOQUEADA", "INTERRUMPIDA")) else
-            ACTIONS["verificar"][1] if stage == "verificar" else
-            ACTIONS[STAGES[current][0]][1] if current > 0 else
-            "Comprueba el paquete oficial y acredita la instancia de validación."
-        )
         context = self.job["context"] if self.job else {}
         review = context.get("aclReview", {})
         observations = bool(review.get("entries"))
         acl_pending = observations and context.get("aclAccepted") != review["fingerprint"]
-        self.acl.setVisible(observations)
-        self.acl.setEnabled(not self.request)
-        self.acl.setText("Revisar ACL" if acl_pending else "Ver ACL aceptadas")
+        blocked = status.startswith(("BLOQUEADA", "INTERRUMPIDA"))
+        complete = status == "COMPLETA"
+        current = FLOW[stage][2] if stage else -1
+        if self.job and self.job["stage"] and (status == "EN_CURSO" or blocked):
+            current = FLOW[self.job["stage"]][2]
+        count = len(STAGES) if complete else max(0, current)
+        self.progress.setValue(count)
+        self.progress_text.setText(f"{count} de {len(STAGES)}")
+        for index, (row, marker, name) in enumerate(self.steps):
+            active = current == index
+            done = complete or 0 <= index < current
+            style_property(row, "active", active)
+            style_property(name, "active", active)
+            style_property(name, "done", done)
+            marker.setPixmap(glyph("CircleCheck" if done else STEP_ICONS[index], 19,
+                                   OK if done else PRIMARY if active else MUTED))
+
+        if complete:
+            title, subtitle = "Actualización verificada", "SIGER volvió a estar disponible y respondió por HTTPS."
+            badge, tone = "Conforme", "ok"
+        elif blocked:
+            title, subtitle = "Ejecución bloqueada", "Las evidencias quedan disponibles para el diagnóstico."
+            badge, tone = "Revisión requerida", "danger"
+        elif stage == "verificar" or self.request_stage == "verificar":
+            title, subtitle = "Revisar precondiciones", ACTIONS["verificar"][1]
+            badge, tone = ("ACL por revisar", "warn") if acl_pending else ("En preparación", "info")
+        elif current > 0:
+            title, subtitle = STAGES[current][1], ACTIONS[STAGES[current][0]][1]
+            badge, tone = ("Precondiciones conformes", "ok") if status == "PREPARADA" else ("En curso", "info")
+        else:
+            title, subtitle = "Preparar actualización", "Selecciona la entrega oficial para verificar esta instancia."
+            badge, tone = "En preparación", "info"
+        if status == "EN_CURSO" and not blocked:
+            badge, tone = "En ejecución", "info"
+        self.heading.setText(title)
+        self.subheading.setText(subtitle)
+        self.stage_badge.setText(badge)
+        style_property(self.stage_badge, "tone", tone)
+
+        self.identity_badge.setText("DPAPI acreditada" if self.identity_ok else
+                                    "Comprobando DPAPI" if self.request_stage == "identidad" else "DPAPI pendiente")
+        style_property(self.identity_badge, "tone", "ok" if self.identity_ok else "")
+        self.identity_badge.setToolTip(self.identity_notice)
         original = context.get("original")
         promoted = context.get("promoted")
         if original:
-            self.v_inst.setText(TARGET_VERSION if promoted else SOURCE_VERSION)
-            self.s_inst.setText(f"Esquema {TARGET_SCHEMA if promoted else SOURCE_SCHEMA} · {original['mode']}")
-        if original and original.get("mysqlVersion"):
-            pieces = [f"MySQL propio {original['mysqlVersion']}"]
-            if promoted:
-                pieces.append(f"Diario SIGER {context.get('final', promoted)['journal']}")
-            elif context.get("restoreSchema"):
-                pieces.append(f"Ensayo {context['restoreSchema']}")
-            self.operational_facts.setText("   ·   ".join(pieces))
-            self.operational_facts.show()
+            use_candidate = bool(promoted and not complete)
+            self.v_inst.setText(TARGET_VERSION if use_candidate else SOURCE_VERSION)
+            self.s_inst.setText(f"Esquema {TARGET_SCHEMA if use_candidate else SOURCE_SCHEMA} · {original['mode']}")
+        self.inst_label.setText("Instalada antes del cambio" if complete else "Instalada")
+        self.next_label.setText("Versión verificada" if complete else "Candidata")
+        self.drop.setVisible(not complete)
         if self.job:
             self.drop.title.setText("Paquete vinculado a la ejecución")
-            details = f"{ZIP_NAME} · SHA-256 verificado"
-            if context.get("restoreSchema"):
-                details = f"Ensayo conforme · {context['documentsVerified']} documentos verificados"
-            self.drop.detail.setText(details)
+            self.drop.detail.setText(f"{ZIP_NAME} · Huella A07 verificada")
+            self.drop.setToolTip(f"SHA-256 {ZIP_HASH}")
+        self.drop.pick.setVisible(not self.job)
         self.drop.pick.setEnabled(not self.job and self.request is None)
+
+        self.acl.setVisible(observations and not acl_pending)
+        self.acl.setEnabled(not self.request)
+        self.acl.setText("Revisar ACL" if acl_pending else "Ver ACL aceptadas")
         self.evidence.setEnabled(bool(self.job) and self.owner and not self.preview)
         message = self.observation
+        message_tone = "info"
         if not self.ready:
             message = " ".join(part for part in (self.auth_notice, message) if part)
-        if self.ready and not self.owner and not message:
-            message = "Windows debe abrir el actualizador con la cuenta propietaria."
+        elif not message:
+            message = self.identity_notice if not self.identity_ok else ""
         if status.endswith("TRAS_LIMITE"):
             message = "Update.ps1 pudo intervenir el esquema. Conserva el diario oficial y consulta el manual."
+            message_tone = "danger"
         elif status.endswith("PREVIA"):
-            message = "El actualizador no alcanzó el límite de Update.ps1. Verifica el estado antes de cualquier acción manual."
-        elif self.ready and self.owner and not message:
-            message = self.identity_notice or "La sesión del propietario requiere comprobar DPAPI."
-        if acl_pending and stage == "verificar" and not self.request:
-            message = "Revisa y acepta las observaciones de ACL para continuar en validación."
+            message = "La ejecución se detuvo antes de Update.ps1. Comprueba la instancia antes de intervenir."
+            message_tone = "danger"
+        elif acl_pending and stage == "verificar" and not self.request:
+            message = "Revisa y acepta las observaciones de permisos para continuar en validación."
+            message_tone = "warn"
+        elif complete:
+            message = message or "HTTPS UP · Esquema 26 · Diario oficial COMPLETE"
+            message_tone = "ok"
         self.checkline.setText(message)
+        style_property(self.notice_frame, "tone", message_tone)
+        notice_mark = {"danger": ("TriangleExclamationPoint", DANGER), "warn": ("TriangleExclamationPoint", WARN),
+                       "ok": ("CircleCheck", OK), "info": ("Info", PRIMARY)}
+        name, color = notice_mark[message_tone]
+        self.notice_icon.setPixmap(glyph(name, 17, color))
+        self.notice_frame.setVisible(bool(message))
+
         if self.ready and not self.identity_ok:
-            self.primary.setText("Comprobar DPAPI")
+            action = "Comprobar DPAPI"
         elif acl_pending and stage == "verificar":
-            self.primary.setText("Revisar observaciones de ACL")
+            action = "Revisar observaciones de ACL"
         else:
-            self.primary.setText(ACTIONS[stage][0] if stage else "Ejecución finalizada" if complete else "Continuación bloqueada")
+            action = ACTIONS[stage][0] if stage else "Continuación bloqueada"
+        self.primary.setText(action)
+        self.primary.setVisible(not complete)
         self.primary.setEnabled(
             self.ready and self.owner and not self.request and (
                 not self.identity_ok or bool(stage and (stage != "preparar" or self.source)))
@@ -625,23 +779,58 @@ class Window(QMainWindow):
         self.footer.setText(f"Ventana {window['reference']}" if window else
                             "Validación · Sin autorización de parada" if self.ready else
                             "Modo consulta · Ejecución deshabilitada")
-        if self.job:
-            output = [
-                f"{line['timestamp'][11:19]} UTC   {line['kind']}   {line['detail']}" for line in self.events
-            ]
-            if status == "EN_CURSO" and self.observation:
-                output.append(self.observation)
-        else:
-            output = ["La consola mostrará los resultados verificados de cada etapa."]
-            if self.identity_notice:
-                output.append(self.identity_notice)
+
+        self.render_evidence(context, original, observations, acl_pending)
+        output = [f"{item['timestamp'][11:19]} UTC   {item['kind']}   {item['detail']}" for item in self.events]
+        if not self.job:
+            output = [self.identity_notice or "La consola mostrará el resultado de cada etapa."]
+        elif status == "EN_CURSO" and self.observation:
+            output.append(self.observation)
         text = "\n".join(output)
         if text != self.terminal.toPlainText():
             bar = self.terminal.verticalScrollBar()
-            follow = bar.value() == bar.maximum()
+            previous = bar.value()
+            follow = previous == bar.maximum()
             self.terminal.setPlainText(text)
-            if follow:
-                bar.setValue(bar.maximum())
+            bar.setValue(bar.maximum() if follow else previous)
+
+    def render_evidence(self, context, original, observations, acl_pending):
+        restore = context.get("restoreSchema")
+        final = context.get("final")
+        backup = context.get("backupManifest")
+        facts = {
+            "paquete": "SHA-256 conforme con el registro A07." if self.source or self.job else "Selecciona el ZIP de la entrega A07.",
+            "instancia": (f"SIGER {SOURCE_VERSION} / esquema {SOURCE_SCHEMA} · MySQL {original.get('mysqlVersion', 'acreditado')} "
+                         f"· {original['mode']}" if original else "Versión y motor pendientes de comprobar."),
+            "acl": ("Observaciones pendientes de aceptación." if acl_pending else
+                    "Aceptadas para esta ejecución." if observations else
+                    "Sin observaciones." if context.get("aclReview") else ""),
+            "respaldo": f"Integridad acreditada · SHA-256 {backup[:16]}…" if backup else "",
+            "restauracion": f"{context.get('documentsVerified', 0)} documentos verificados · {restore}" if restore else "",
+            "resultado": f"HTTPS {final.get('health')} · esquema {final.get('dbSchema')} · diario {final.get('journal')}" if final else "",
+        }
+        visible = [key for key, value in facts.items() if value]
+        for key, (row, detail) in self.facts.items():
+            detail.setText(facts[key])
+            detail.setToolTip(backup if key == "respaldo" and backup else facts[key])
+            row.setVisible(bool(facts[key]))
+            style_property(row, "last", bool(visible and key == visible[-1]))
+        self.fit_evidence()
+
+    def fit_evidence(self, *_):
+        tab_height = max(self.tabs.tabBar().sizeHint().height(), self.evidence.sizeHint().height())
+        if self.tabs.currentIndex() == 0:
+            width = max(160, self.tabs.width() - 212)
+            rows_height = 17 + sum(14 + max(18, detail.heightForWidth(width))
+                                   for row, detail in self.facts.values() if not row.isHidden())
+        else:
+            rows_height = 188
+        self.tabs.setFixedHeight(tab_height + rows_height + 10)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "evidence"):
+            self.fit_evidence()
 
     def advance(self):
         self._refresh_gate()
@@ -742,10 +931,6 @@ class Window(QMainWindow):
             self.observation = "El destino protegido de la bitácora requiere revisión."
         self.render()
 
-    def toggle(self):
-        visible = not self.terminal.isVisible()
-        self.terminal.setVisible(visible)
-        self.expand.setText("Ocultar consola" if visible else "Mostrar consola")
 
     def _observe_session(self, kind, detail):
         if self.owner and self.job and self.job["status"] != "COMPLETA":
@@ -783,8 +968,7 @@ def launch(*, smoke=False, handoff=None):
     app = QApplication(sys.argv[:1])
     app.setApplicationName("SIGER Updater")
     app.setOrganizationName("Defensoría de la Niñez")
-    app.setStyle("Fusion")
-    app.setStyleSheet(STYLE)
+    configure(app)
     profile, sid, _, owner = facts_for_operator()
     if handoff is not None:
         if smoke:
