@@ -47,3 +47,11 @@ Distribución x64 en carpeta mediante PyInstaller, con un ejecutable principal y
 Las pruebas desde el código fuente no detectan importaciones hechas por extensiones nativas, como `win32timezone` desde pywintypes. El ejecutable admite `--comprobar-supervisor <carpeta nueva en D:>`. El proceso se lanza a sí mismo como supervisor con las mismas banderas que usa la interfaz (proceso desacoplado y grupo propio). El hijo recorre la ruta nativa de `preparar`: identidad, `Journal.create` con PID, huella de proceso y sesión, la observación del supervisor activo, la consulta de ACL y el cierre de la etapa. Deja la constancia con el mismo escritor que el supervisor operativo. El padre exige el código 0, el vínculo entre la solicitud y el diario, la secuencia de eventos y, en modo congelado, que el PID registrado sea el del proceso iniciado.
 
 La comprobación trabaja sólo en la carpeta privada que crea. No toma el mutex operativo ni abre D:\SIGER-Updater-Datos, la instancia o sus scripts. No requiere la cuenta propietaria. Rechaza cualquier argumento operativo. Build.ps1 detiene la entrega si la comprobación falla.
+
+## D08 · Entorno de PowerShell y diagnóstico de errores
+
+El adaptador lanza PowerShell con un entorno mínimo y fijo: PATH de System32, módulos del sistema, temporales privados y PATHEXT con el valor predeterminado de Windows. PATHEXT es necesario para que PowerShell ejecute un .exe dentro de una canalización. Ninguna de estas variables se hereda del proceso que llama.
+
+Los adaptadores propios emiten un error terminante en la línea `SIGER_UPDATER_ERROR:` con mensaje, identificador, script y línea, y conservan el código de salida 1. Python reduce ese texto a una sola línea acotada y omite valores asociados a nombres de credenciales. La salida libre de los scripts sigue fuera del diario; sólo se registran mensajes del catálogo y este diagnóstico.
+
+Una ejecución bloqueada en inspección o verificación nunca invocó Stop.ps1. La interfaz permite relevarla con una ejecución nueva, sin modificar la anterior más allá del evento RELEVADA. La regla está en `journal.restartable` y la aplican el diario, el supervisor y la interfaz.

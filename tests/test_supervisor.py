@@ -110,3 +110,40 @@ def test_identity_does_not_acquire_mutex_or_create_operational_journal(monkeypat
     assert len(notices) == 2 and all("DPAPI acreditada" in message for message in notices)
     assert len(list(base.glob("identidad-*"))) == 2
     assert not (base / operations.DATABASE).exists()
+
+
+def test_inspection_restarts_after_block_before_stop(tmp_path, monkeypatch):
+    sid, _, _ = current_identity()
+    custody = tmp_path / "custodia"
+    create_private(custody, sid)
+    for name, value in (("WORK_ROOT", custody), ("root_access", lambda _sid: custody),
+                        ("facts_for_operator", lambda: (VALIDATION, sid, "owner", True)),
+                        ("account_sid", lambda _: sid), ("assert_loaded_profile", lambda _: None),
+                        ("validation_address", lambda: {VALIDATION.address}),
+                        ("instance_lock", lambda _: nullcontext(False)), ("installation_root", lambda: tmp_path),
+                        ("verify_installation", lambda _: "distribution")):
+        monkeypatch.setattr(operations, name, value)
+
+    class ProbeFails:
+        def __init__(self, profile, sid, actor, installation, ledger, job, stage):
+            self.stage = stage
+
+        def run(self, context, source):
+            context["aclReview"] = context.get("aclReview", {"fingerprint": "f" * 64, "entries": []})
+            if self.stage == "verificar":
+                raise Blocked("Probe.ps1 terminó con código 1 · Common.ps1:72 · CantActivateDocumentInPipeline")
+
+    monkeypatch.setattr(operations, "Operation", ProbeFails)
+    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    first, _ = snapshot(custody / operations.DATABASE)
+    with pytest.raises(Blocked, match="CantActivateDocumentInPipeline"):
+        operations.execute("verificar", job_id=first["id"])
+    blocked, _ = snapshot(custody / operations.DATABASE)
+    assert blocked["status"] == "BLOQUEADA_PREVIA" and blocked["stage"] == "verificar"
+    with pytest.raises(Blocked):
+        operations.execute("detener", job_id=first["id"], confirmation=first["id"])
+    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    second, events = snapshot(custody / operations.DATABASE)
+    assert second["id"] != first["id"] and second["status"] == "INSPECCIONADA"
+    assert f"Releva la ejecución {first['id']}" in events[0]["detail"]
+    assert (custody / first["id"]).is_dir() and (custody / second["id"]).is_dir()

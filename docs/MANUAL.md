@@ -3,7 +3,7 @@
 ## Preparar el equipo
 
 1. TI verifica las huellas del ZIP portable y de distribucion.json contra la evidencia de entrega. Extrae en D: y ejecuta Guias\Aprovisionar-Portable.ps1 con PowerShell 7, la carpeta extraída y la huella recibida. El modificador SoloVerificar valida la distribución sin aprovisionarla.
-2. La aplicación 1.0.3 se inicia desde D:\Operaciones-SIGER\Updater-1.0.3\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
+2. La aplicación 1.0.4 se inicia desde D:\Operaciones-SIGER\Updater-1.0.4\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
 3. En el equipo de validación, la autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
 
 ## Ejecutar la actualización
@@ -19,6 +19,8 @@
 ## Atender un bloqueo
 
 Registra el número de ejecución y genera la bitácora. Conserva D:\SIGER-Updater-Datos, el diario config\update-state.json si existe y los logs nativos. Mantén los dumps y la configuración privada bajo custodia. Un temporal client-*.cnf remanente se trata como material privado. El actualizador lo identifica por nombre y no lo abre ni lo elimina.
+
+**Antes de la parada.** Si la ejecución se bloqueó al inspeccionar o al verificar precondiciones, SIGER no se detuvo. La consola muestra el diagnóstico técnico del script (archivo, línea y mensaje, sin credenciales). Corrige la causa, vuelve a seleccionar el ZIP oficial y elige **Inspeccionar paquete e instancia**. Se crea una ejecución nueva. La bloqueada conserva su estado, sus eventos y su carpeta, y recibe el evento RELEVADA con el número de la nueva. No borres ni edites el diario. Un bloqueo durante la parada o en una etapa posterior no admite este reinicio y requiere revisión manual.
 
 **Antes de Update.ps1.** El responsable verifica que el diario oficial y el esquema corresponden a la línea base. Si es aplicable al fallo, U4 documenta el arranque del JAR previo mediante Start.ps1 como la cuenta propietaria. El actualizador deja esta acción física al responsable y conserva la ejecución anterior.
 

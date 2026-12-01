@@ -17,7 +17,7 @@ from .contracts import (
     identity_result, require, same_path,
 )
 from .files import digest, local_path, read_json, stage_zip, verify_release, within
-from .journal import FLOW, Journal, interruption, snapshot
+from .journal import FLOW, Journal, interruption, restartable, snapshot
 from .powershell import Adapter, DATA
 from .runtime import (
     OPERATING_SYSTEM, WORK_ROOT, account_sid, assert_acl, assert_loaded_profile, assert_tree, boot_marker, create_private,
@@ -419,7 +419,7 @@ def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmat
         require((stage not in CRITICAL) or confirmation == job_id,
                 "Falta la confirmación de la operación crítica.")
         if stage == "preparar":
-            require(source is not None and (not previous or previous["status"] == "COMPLETA"),
+            require(source is not None and (not previous or previous["status"] == "COMPLETA" or restartable(previous)),
                     "Hay una ejecución anterior pendiente o falta un paquete.")
             job_id = uuid.uuid4().hex
             folder = base / job_id

@@ -19,6 +19,14 @@ FLOW = {
 }
 
 
+BEFORE_STOP = {"preparar", "verificar"}
+
+
+def restartable(job):
+    """Bloqueo anterior a la parada: SIGER no se detuvo y una ejecución nueva puede relevarla."""
+    return bool(job) and job["status"] in {"BLOQUEADA_PREVIA", "INTERRUMPIDA_PREVIA"} and job["stage"] in BEFORE_STOP
+
+
 def utc():
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -69,13 +77,18 @@ class Journal:
     def create(self, job, reference, actor, sid, boot, context, *, worker=None):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            active = db.execute("SELECT status FROM jobs ORDER BY rowid DESC LIMIT 1").fetchone()
-            require(not active or active["status"] == "COMPLETA",
+            active = db.execute("SELECT id,status,stage FROM jobs ORDER BY rowid DESC LIMIT 1").fetchone()
+            relieved = restartable(active)
+            require(not active or active["status"] == "COMPLETA" or relieved,
                     "Hay una ejecución anterior que requiere atención.")
             db.execute("""INSERT INTO jobs(id,status,reference,actor,sid,created,boot,context)
                        VALUES(?,'NUEVA',?,?,?,?,?,?)""",
                        (job, reference, actor, sid, utc(), boot, json.dumps(context, ensure_ascii=False)))
-            self._audit(db, job, None, "CREADA", "Identidad, distribución y paquete vinculados.")
+            self._audit(db, job, None, "CREADA", "Identidad, distribución y paquete vinculados." + (
+                f" Releva la ejecución {active['id']}, bloqueada antes de la parada." if relieved else ""))
+            if relieved:
+                self._audit(db, active["id"], active["stage"], "RELEVADA",
+                            f"Nueva ejecución {job}. Este registro y sus evidencias se conservan.")
             if worker:
                 db.execute("UPDATE jobs SET status='EN_CURSO',stage='preparar',worker_pid=?,worker_time=?,session=? WHERE id=?",
                            (*worker, job))

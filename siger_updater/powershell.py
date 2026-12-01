@@ -3,6 +3,7 @@
 import os
 import msvcrt
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -23,6 +24,12 @@ MESSAGES = {
     "Start.ps1": ("SIGER 0.9.1 disponible; esquema 26.",),
 }
 FACTS = "SIGER_UPDATER_FACTS:"
+ERROR = "SIGER_UPDATER_ERROR:"
+# PowerShell sólo ejecuta como aplicación un .exe cuya extensión figura en PATHEXT. Sin la variable, la sonda oficial
+# `& java.exe --version | Out-String` fallaba con CantActivateDocumentInPipeline (1.0.3). Valor fijo de Windows.
+PATHEXT = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
+SECRET = re.compile(r"(?i)\b(password|pwd|contrase\w*|secret\w*|token|clave)(\s*[=:]\s*)\S+")
+FQID = re.compile(r"^\+ FullyQualifiedErrorId\s*:\s*(.+)$")
 DIAGNOSTICS = (
     ("Dump incompleto.", "MySQL no generó un dump completo."),
     ("Restore SQL fallido", "La importación del esquema de ensayo falló."),
@@ -48,12 +55,29 @@ def child_environment(temp, engine):
                                                      system / "System32/WindowsPowerShell/v1.0")),
         "SYSTEMROOT": str(system), "WINDIR": str(system),
         "COMSPEC": str(system / "System32/cmd.exe"),
-        "TEMP": str(temp), "TMP": str(temp),
+        "TEMP": str(temp), "TMP": str(temp), "PATHEXT": PATHEXT,
         "POWERSHELL_UPDATECHECK": "Off", "POWERSHELL_TELEMETRY_OPTOUT": "1",
         "PSModuleAnalysisCachePath": str(temp / (engine.name + ".module-cache")),
         "PSModulePath": os.pathsep.join(dict.fromkeys((str(engine.parent / "Modules"), str(modules)))),
     })
     return env
+
+
+def safe_detail(text, limit=300):
+    """Texto técnico apto para el diario: una línea, sin controles ni valores tras claves de credenciales."""
+    text = " ".join("".join(ch if ch.isprintable() else " " for ch in str(text)).split())
+    text = SECRET.sub(r"\1\2[omitido]", text)
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def error_detail(candidate):
+    """Resume el error que emite el trap de los adaptadores: script:línea · mensaje · identificador."""
+    data = json_object(candidate)
+    script, line = safe_detail(data.get("script") or "", 80), data.get("line")
+    message, ident = safe_detail(data.get("message") or ""), safe_detail(data.get("id") or "", 120)
+    parts = (f"{script}:{line}" if script and type(line) is int and line > 0 else script, message,
+             ident if ident != message else "")
+    return " · ".join(part for part in parts if part)
 
 
 def _decode(raw):
@@ -126,13 +150,21 @@ class Adapter:
                               stderr=subprocess.STDOUT, cwd=self.directory,
                               env=child_environment(self.temp, interpreter), creationflags=subprocess.CREATE_NO_WINDOW) as child:
             self.log("PROCESO", f"PID de PowerShell {child.pid}.")
-            data, suppressed = [], 0
+            data, suppressed, failure = [], 0, ""
             saw_force = invalid = False
             for raw in _captured_lines(child):
                 line = _decode(raw).strip()
                 candidate = (line[len(FACTS):] if result == "probe" and line.startswith(FACTS) else
                              line if result == "identity" and line.startswith("{") and line.endswith("}") else None)
-                if candidate is not None:
+                fqid = FQID.match(line)
+                if line.startswith(ERROR):
+                    try:
+                        failure = failure or error_detail(line[len(ERROR):])
+                    except Exception:
+                        suppressed += 1
+                elif fqid:
+                    failure = failure or safe_detail(fqid.group(1), 120)
+                elif candidate is not None:
                     try:
                         if data:
                             invalid = True
@@ -152,9 +184,12 @@ class Adapter:
                     else:
                         suppressed += 1
             code = child.wait()
+        if failure:
+            self.log("DIAGNOSTICO", f"PowerShell · {failure}")
         self.log("SALIDA", f"Código {code}. Duración {time.monotonic() - start_time:.1f} s. "
                             f"Líneas fuera del catálogo {suppressed}.")
-        require(code == 0, f"{name} terminó con código {code}. Consulta los logs privados de SIGER.")
+        require(code == 0, f"{name} terminó con código {code} · {failure}" if failure else
+                f"{name} terminó con código {code}. Consulta los logs privados de SIGER.")
         require(not saw_force, "SIGER excedió el plazo de parada ordenada. Revisa el estado antes de continuar.")
         if result:
             require(not invalid and len(data) == 1, "La sonda no devolvió un único resultado estructurado válido.")

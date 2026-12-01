@@ -102,3 +102,32 @@ def test_owner_automatic_identity_cannot_start_twice(monkeypatch, tmp_path):
     monkeypatch.setattr(window, "owner", False)
     window.close()
     assert application is not None
+
+
+def test_block_before_stop_offers_a_new_inspection(monkeypatch, tmp_path):
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(ui, "facts_for_operator", lambda: (VALIDATION, "sid", "owner", True))
+    monkeypatch.setattr(ui, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(ui, "verify_installation", lambda _: "hash")
+    window = ui.Window(preview=True)
+    window.identity_ok = True
+    launched = []
+    monkeypatch.setattr(window, "spawn_worker", lambda *args: launched.append(args))
+    for status, stage, offered in (("BLOQUEADA_PREVIA", "verificar", True), ("BLOQUEADA_PREVIA", "detener", False),
+                                   ("BLOQUEADA_TRAS_LIMITE", "actualizar", False)):
+        window.source = None
+        window.job = {"id": "1" * 32, "status": status, "stage": stage, "reference": "PENDIENTE", "context": {}}
+        window.render()
+        assert window.drop.pick.isEnabled() is offered and window.heading.text() == "Ejecución bloqueada"
+        assert window.primary.text() == ("Inspeccionar paquete e instancia" if offered else "Continuación bloqueada")
+        assert not window.primary.isEnabled()
+        window.source = tmp_path / "SIGER-20261201-091441.zip"
+        window.render()
+        assert window.primary.isEnabled() is offered
+    window.job["status"], window.job["stage"] = "BLOQUEADA_PREVIA", "verificar"
+    window.render()
+    window.advance()
+    assert launched == [("preparar", [])]
+    monkeypatch.setattr(window, "owner", False)
+    window.close()
+    assert application is not None

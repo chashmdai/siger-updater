@@ -1,7 +1,10 @@
+from contextlib import closing
+import sqlite3
+
 import pytest
 
 from siger_updater.contracts import Blocked
-from siger_updater.journal import FLOW, Journal, interruption, snapshot
+from siger_updater.journal import FLOW, Journal, interruption, restartable, snapshot
 
 JOB = "a" * 32
 
@@ -80,3 +83,41 @@ def test_interruption_classification():
     assert "notificó" in interruption(job, boot="one", process_time=None, current_session_state="no observable",
                                       logoff_observed=True)
     assert "ya no está activo" in interruption(job, boot="one", process_time="reused", current_session_state="activa")
+
+
+@pytest.mark.parametrize("stage, interrupted", [("preparar", False), ("verificar", False), ("verificar", True)])
+def test_block_before_stop_can_be_relieved_and_is_preserved(journal, stage, interrupted):
+    finish_before(journal, stage)
+    start(journal, stage)
+    journal.block(JOB, "Probe.ps1 terminó con código 1.", interrupted=interrupted)
+    blocked, before = snapshot(journal.path)
+    assert restartable(blocked)
+    journal.create("b" * 32, "PENDIENTE", "propietario", "SID", "boot-1", {}, worker=(7, "t", 2))
+    current, events = snapshot(journal.path)
+    assert current["id"] == "b" * 32 and current["status"] == "EN_CURSO"
+    assert f"Releva la ejecución {JOB}" in events[0]["detail"]
+    with closing(sqlite3.connect(journal.path)) as db:
+        old = db.execute("SELECT status, stage FROM jobs WHERE id=?", (JOB,)).fetchone()
+        kinds = [row[0] for row in db.execute("SELECT kind FROM events WHERE job=? ORDER BY sequence", (JOB,))]
+    assert old == (blocked["status"], stage)
+    assert kinds == [event["kind"] for event in before] + ["RELEVADA"]
+
+
+@pytest.mark.parametrize("stage", ["detener", "respaldar", "ensayar", "actualizar"])
+def test_block_after_stop_still_requires_manual_review(journal, stage):
+    finish_before(journal, stage)
+    start(journal, stage)
+    journal.block(JOB, "Precondición discordante.")
+    job, _ = snapshot(journal.path)
+    assert job["status"] == "BLOQUEADA_PREVIA" and not restartable(job)
+    with pytest.raises(Blocked, match="requiere atención"):
+        journal.create("b" * 32, "PENDIENTE", "propietario", "SID", "boot-1", {})
+
+
+def test_block_after_boundary_is_not_restartable(journal):
+    finish_before(journal, "actualizar")
+    start(journal, "actualizar")
+    journal.boundary(JOB)
+    journal.block(JOB, "Fallo la migracion.")
+    job, _ = snapshot(journal.path)
+    assert job["status"] == "BLOQUEADA_TRAS_LIMITE" and not restartable(job)

@@ -18,7 +18,7 @@ from . import VERSION
 from .contracts import Blocked, SOURCE_SCHEMA, SOURCE_VERSION, TARGET_SCHEMA, TARGET_VERSION, ZIP_HASH, ZIP_NAME
 from .files import read_json, trusted_zip
 from .handoff import Handoff, signal_ready
-from .journal import FLOW, Journal
+from .journal import FLOW, Journal, restartable
 from .operations import (
     CRITICAL, DATABASE, WORKSPACE, export_evidence, facts_for_operator,
     latest_notice, load_snapshot, observed_worker, require_owner_session, root_access,
@@ -665,6 +665,8 @@ class Window(QMainWindow):
         status = self.job["status"] if self.job else "NUEVA"
         if status == "COMPLETA":
             return None
+        if restartable(self.job):
+            return "preparar"
         return next((stage for stage, values in FLOW.items() if values[0] == status), None)
 
     def render(self):
@@ -725,13 +727,14 @@ class Window(QMainWindow):
             self.s_inst.setText(f"Esquema {TARGET_SCHEMA if use_candidate else SOURCE_SCHEMA} · {original['mode']}")
         self.inst_label.setText("Instalada antes del cambio" if complete else "Instalada")
         self.next_label.setText("Versión verificada" if complete else "Candidata")
+        restart = restartable(self.job)
         self.drop.setVisible(not complete)
-        if self.job:
+        if self.job and not restart:
             self.drop.title.setText("Paquete vinculado a la ejecución")
             self.drop.detail.setText(f"{ZIP_NAME} · Huella A07 verificada")
             self.drop.setToolTip(f"SHA-256 {ZIP_HASH}")
-        self.drop.pick.setVisible(not self.job)
-        self.drop.pick.setEnabled(not self.job and self.request is None)
+        self.drop.pick.setVisible(not self.job or restart)
+        self.drop.pick.setEnabled((not self.job or restart) and self.request is None)
 
         self.acl.setVisible(observations and not acl_pending)
         self.acl.setEnabled(not self.request)
@@ -746,6 +749,10 @@ class Window(QMainWindow):
         if status.endswith("TRAS_LIMITE"):
             message = "Update.ps1 pudo intervenir el esquema. Conserva el diario oficial y consulta el manual."
             message_tone = "danger"
+        elif restart:
+            message = ("Bloqueada antes de la parada; SIGER no se detuvo. Corrige la causa y selecciona el ZIP para "
+                       "iniciar una ejecución nueva. Esta queda como evidencia.")
+            message_tone = "warn"
         elif status.endswith("PREVIA"):
             message = "La ejecución se detuvo antes de Update.ps1. Comprueba la instancia antes de intervenir."
             message_tone = "danger"
