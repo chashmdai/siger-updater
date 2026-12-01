@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from pathlib import Path, PureWindowsPath
+import ntpath
+from pathlib import Path
 import re
 import shutil
 import stat
@@ -64,7 +65,7 @@ def local_path(path, *, exists=True):
 
 def validate_name(part):
     require(part and not part.endswith((".", " ")) and part not in {".", ".."}
-            and not PureWindowsPath(part).is_reserved()
+            and not ntpath.isreserved(part)
             and not re.search(r'[<>:"/\\|?*\x00-\x1f]', part), "Nombre de archivo ambiguo o reservado.")
 
 

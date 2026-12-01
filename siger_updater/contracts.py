@@ -38,6 +38,7 @@ ZIP_HASH = "97c0b0416898e482ac1f6d946ebb4ba2edefe6687312c6055ea35867adf10bc7"
 JAR_HASH = "0a92b73f409d883bdace318ff3d1c153daab054df16809074ddf7c4f904860f4"
 SOURCE_VERSION = "0.8.1"
 SOURCE_SCHEMA = 24
+SOURCE_JAR_HASH = "6322cc04e2e0bef09480f81700b266ac14cdf715866c02ac28ffa4e864a0ac12"
 TARGET_VERSION = "0.9.1"
 TARGET_SCHEMA = 26
 SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
@@ -117,3 +118,14 @@ def check_journal(data, *, phase, backup, previous_hash, previous_jar, candidate
         data.get("candidateVersion") == TARGET_VERSION,
     )
     require(all(expected), "El diario oficial no acredita la misma promoción, candidata y copia de respaldo.")
+
+
+def check_originals(data, *, running):
+    counts = data.get("originals")
+    require(isinstance(counts, list) and len(counts) == 4
+            and all(type(value) is int and value >= 0 for value in counts),
+            "No se acreditó el cotejo de originales con el esquema restaurado.")
+    live, restored, extra, missing = counts
+    require(missing == 0 and live == restored + extra and (running or extra == 0),
+            "Los originales de la instancia difieren de los originales restaurados.")
+    return counts

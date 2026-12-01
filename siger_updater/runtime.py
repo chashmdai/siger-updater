@@ -7,6 +7,7 @@ import ctypes
 import os
 import re
 import sys
+import winreg
 
 import pywintypes
 import win32api
@@ -24,7 +25,7 @@ ADMIN = "S-1-5-32-544"
 SYSTEM = "S-1-5-18"
 TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
 OPERATING_SYSTEM = {ADMIN, SYSTEM, TRUSTED_INSTALLER}
-WRITE = 0xD00D0156  # DELETE, WRITE_DAC/OWNER, GENERIC_WRITE/ALL, datos, EA y atributos
+WRITE = 0x500D0156  # DELETE, WRITE_DAC/OWNER, GENERIC_WRITE/ALL, datos, EA y atributos
 DELETE_OR_REASSIGN = 0x100D0040
 INHERIT_ONLY = 0x08
 WORK_ROOT = Path(r"D:\SIGER-Updater-Datos")
@@ -36,16 +37,38 @@ def sid_text(sid):
 
 
 def current_identity():
-    with win32api.OpenProcess(win32con.PROCESS_QUERY_INFORMATION, False, os.getpid()) as process:
-        with sec.OpenProcessToken(process, win32con.TOKEN_QUERY) as token:
-            sid = sec.GetTokenInformation(token, sec.TokenUser)[0]
-            groups = sec.GetTokenInformation(token, sec.TokenGroups)
+    process = win32api.GetCurrentProcess()
+    token = sec.OpenProcessToken(process, win32con.TOKEN_QUERY)
+    with native_handle(token):
+        sid = sec.GetTokenInformation(token, sec.TokenUser)[0]
+        groups = sec.GetTokenInformation(token, sec.TokenGroups)
     name, domain, _ = sec.LookupAccountSid(None, sid)
     return sid_text(sid), f"{domain}\\{name}", any(sid_text(group) == ADMIN for group, _ in groups)
 
 
+@contextmanager
+def native_handle(handle):
+    try:
+        yield handle
+    finally:
+        handle.Close()
+
+
 def account_sid(account):
     return sid_text(sec.LookupAccountName(None, account)[0])
+
+
+def assert_loaded_profile(sid):
+    token = sec.OpenProcessToken(win32api.GetCurrentProcess(), win32con.TOKEN_QUERY)
+    with native_handle(token):
+        size = ctypes.c_ulong(32768)
+        path = ctypes.create_unicode_buffer(size.value)
+        userenv = ctypes.WinDLL("userenv")
+        require(userenv.GetUserProfileDirectoryW(ctypes.c_void_p(int(token)), path, ctypes.byref(size)),
+                "Windows no acreditó el directorio del perfil de la cuenta propietaria.")
+    require(same_path(os.environ.get("USERPROFILE"), path.value), "El entorno del proceso usa un perfil distinto.")
+    with winreg.OpenKey(winreg.HKEY_USERS, sid, access=winreg.KEY_READ):
+        pass
 
 
 def host_profile():
@@ -121,9 +144,11 @@ def installation_root():
 def verify_installation(root):
     manifest_path = assert_acl(root / "distribucion.json", OPERATING_SYSTEM)
     data = read_json(manifest_path, limit=2_000_000)
+    require(data.get("format") == "SIGER-UPDATER-DIST-1" and data.get("powershell") == "7.7.0",
+            "Formato o intérprete de la distribución no acreditado.")
     hashes = data.get("files")
     require(isinstance(hashes, dict) and 10 <= len(hashes) <= 4000, "Manifiesto de distribución inválido.")
-    roots = {"SIGER Updater.exe", "_internal", "PowerShell7"}
+    roots = {"SIGER Updater.exe", "_internal", "PowerShell7", "Guias"}
     require("SIGER Updater.exe" in hashes and "PowerShell7/pwsh.exe" in hashes,
             "Faltan binarios en el manifiesto de distribución.")
     actual = set()
@@ -186,7 +211,7 @@ def instance_lock(sid):
 def process_stamp(pid=None):
     pid = os.getpid() if pid is None else pid
     try:
-        with win32api.OpenProcess(0x1000, False, pid) as handle:
+        with native_handle(win32api.OpenProcess(0x1000, False, pid)) as handle:
             stamp = win32process.GetProcessTimes(handle)["CreationTime"]
             return stamp.isoformat()
     except pywintypes.error as error:
@@ -196,7 +221,7 @@ def process_stamp(pid=None):
 
 
 def session_id():
-    return win32process.ProcessIdToSessionId(os.getpid())
+    return win32ts.ProcessIdToSessionId(os.getpid())
 
 
 def session_state(session):
