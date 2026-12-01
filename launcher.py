@@ -59,6 +59,7 @@ def main():
     parser.add_argument("--comprobar-interfaz", action="store_true")
     parser.add_argument("--comprobar-supervisor", type=Path)
     parser.add_argument("--comprobar-supervisor-hijo", type=Path)
+    parser.add_argument("--registrar-entrega", type=Path)
     parser.add_argument("--auth-handoff")
     parser.add_argument("--worker")
     parser.add_argument("--source", type=Path)
@@ -73,6 +74,13 @@ def main():
         if sys.stdout is not None:
             print(VERSION)
         return 0
+    if args.registrar_entrega:
+        others = vars(args).copy()
+        others.pop("registrar_entrega")
+        if any(value not in (None, False) for value in others.values()):
+            parser.error("El registro de entregas no admite otros argumentos.")
+        from siger_updater.ui import enroll
+        return enroll(args.registrar_entrega)
     if args.comprobar_supervisor or args.comprobar_supervisor_hijo:
         return supervisor_check(parser, args)
     if args.worker:

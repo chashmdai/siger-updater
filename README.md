@@ -5,13 +5,13 @@
 <h1 align="center">SIGER Updater</h1>
 <p align="center"><strong>Defensoría de la Niñez</strong><br />Actualización local, supervisada y verificable de SIGER en Windows</p>
 
-<p align="center"><a href="evidence/ENTREGA-1.0.3.md"><strong>Versión 1.0.3 · en validación</strong></a><br />Producción bloqueada en el ejecutable · estado documentado al 01/12/2026</p>
+<p align="center"><a href="evidence/ENTREGA-1.0.5.md"><strong>Versión 1.0.5 · aceptada en validación</strong></a><br />Un ejecutable para validación y producción · estado documentado al 01/12/2026</p>
 
 <p align="center"><a href="#calidad-y-verificación">Calidad</a> · <a href="#estado-del-proyecto">Estado</a> · <a href="#qué-hace-el-actualizador">Capacidades</a> · <a href="#la-aplicación">Capturas</a> · <a href="#arquitectura">Arquitectura</a> · <a href="#seguridad">Seguridad</a> · <a href="#flujo-de-actualización">Flujo</a> · <a href="#compilación-y-pruebas">Compilación</a> · <a href="#operación">Operación</a> · <a href="#documentación">Documentación</a></p>
 
 Una aplicación de escritorio en español para **actualizar una instalación local de SIGER sin improvisar**: verifica la entrega oficial, acredita la identidad propietaria, comprueba la instancia, separa cada etapa crítica en una autorización expresa y conserva una bitácora transaccional de todo lo que ocurrió.
 
-El caso calificado es **SIGER 0.8.1 / esquema 24 → 0.9.1 / esquema 26** mediante la entrega oficial **A07**. Las mutaciones las ejecutan exclusivamente los scripts oficiales de SIGER; el actualizador decide cuándo es seguro invocarlos y qué evidencia exigir antes y después. Desarrollo e implementación: **Nexbyte SpA**.
+El caso acreditado es **SIGER 0.8.1 / esquema 24 → 0.9.1 / esquema 26** mediante la entrega oficial **A07**. Las entregas posteriores se registran en un catálogo protegido con su SHA-256 y su registro oficial, sin recompilar el actualizador. Las mutaciones las ejecutan exclusivamente los scripts oficiales de SIGER; el actualizador decide cuándo es seguro invocarlos y qué evidencia exigir antes y después. Desarrollo e implementación: **Nexbyte SpA**.
 
 ## Una actualización que se puede explicar
 
@@ -22,23 +22,26 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 ## Calidad y verificación
 
 <p align="center">
-  <a href="docs/PRUEBAS.md"><img alt="100 pruebas aprobadas" src="https://img.shields.io/badge/Pruebas-100_aprobadas-236176?style=for-the-badge" /></a>
-  <a href="evidence/ENTREGA-1.0.3.md"><img alt="0 fallos en el corte 1.0.3" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
+  <a href="docs/PRUEBAS.md"><img alt="141 pruebas aprobadas" src="https://img.shields.io/badge/Pruebas-141_aprobadas-236176?style=for-the-badge" /></a>
+  <a href="evidence/ENTREGA-1.0.5.md"><img alt="0 fallos en el corte 1.0.5" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
 </p>
 <p align="center">
-  <a href="tests/test_contracts.py"><img alt="Contratos y autorización: 33" src="https://img.shields.io/badge/Contratos_y_autorizaci%C3%B3n-33-435A64" /></a>
-  <a href="tests/test_journal.py"><img alt="Diario y supervisor: 30" src="https://img.shields.io/badge/Diario_y_supervisor-30-435A64" /></a>
-  <a href="tests/test_files_runtime.py"><img alt="Archivos, ACL y PowerShell: 22" src="https://img.shields.io/badge/Archivos%2C_ACL_y_PowerShell-22-435A64" /></a>
+  <a href="tests/test_contracts.py"><img alt="Contratos y autorización: 34" src="https://img.shields.io/badge/Contratos_y_autorizaci%C3%B3n-34-435A64" /></a>
+  <a href="tests/test_catalog.py"><img alt="Catálogo y entregas: 16" src="https://img.shields.io/badge/Cat%C3%A1logo_y_entregas-16-435A64" /></a>
+  <a href="tests/test_journal.py"><img alt="Diario y supervisor: 41" src="https://img.shields.io/badge/Diario_y_supervisor-41-435A64" /></a>
+  <a href="tests/test_files_runtime.py"><img alt="Archivos, ACL y PowerShell: 29" src="https://img.shields.io/badge/Archivos%2C_ACL_y_PowerShell-29-435A64" /></a>
   <a href="tests/test_frozen_supervisor.py"><img alt="Supervisor congelado: 11" src="https://img.shields.io/badge/Supervisor_congelado-11-435A64" /></a>
-  <a href="tests/test_ui_flow.py"><img alt="Interfaz: 4" src="https://img.shields.io/badge/Interfaz-4-435A64" /></a>
+  <a href="tests/test_ui_flow.py"><img alt="Interfaz: 10" src="https://img.shields.io/badge/Interfaz-10-435A64" /></a>
 </p>
 
-**Resultados documentados al 01/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 100 casos aprobados, uno de ellos ejecutado sobre el binario aprovisionado. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
+**Resultados documentados al 01/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 141 casos aprobados, uno de ellos ejecutado sobre el binario aprovisionado. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
 
 | Verificación | Resultado acreditado |
 | :--- | :--- |
 | Ensayo Windows/MySQL aislado | 0.8.1 / 24 → 0.9.1 / 26 con MySQL 8.4.13 y scripts oficiales. Restauración conforme, HTTPS UP, diario oficial COMPLETE, 0 errores de Flyway. Datos sintéticos en un laboratorio propio. |
-| Ejecutable portable 1.0.3 | 1.048 archivos cotejados contra el manifiesto. El ejecutable inicia su supervisor desacoplado y valida la respuesta en el build, en el ZIP extraído con un entorno sin Python y en la copia protegida. |
+| Aceptación real en validación | 1.0.4 actualizó la instancia de validación de 0.8.1 / 24 a 0.9.1 / 26: respaldo íntegro, 195 documentos verificados en el ensayo, HTTPS UP y diario COMPLETE. |
+| Modalidad de servicios | Cadena oficial completa con servicios Windows, cuenta propietaria sin privilegios y la misma ocultación WMI de producción, validada con los contratos del actualizador. |
+| Ejecutable portable | Archivos cotejados contra el manifiesto. El ejecutable inicia su supervisor desacoplado y valida la respuesta en el build, en el ZIP extraído con un entorno sin Python y en la copia protegida. |
 | Regresión 1.0.2 | El fallo «El supervisor se bloqueó (ModuleNotFoundError)» se reprodujo en un ejecutable real y quedó cubierto por pruebas. [Causa y corrección](evidence/ENTREGA-1.0.3.md). |
 
 ---
@@ -46,12 +49,12 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 ## Estado del proyecto
 
 > [!IMPORTANT]
-> **Producción bloqueada.** El perfil de producción es declarativo y el ejecutable rechaza su uso antes de acceder a rutas, credenciales o scripts. Esta versión opera únicamente en el equipo de validación.
+> **Producción compatible, aún sin ejecución.** El mismo ejecutable reconoce el equipo de producción y su cuenta propietaria. En producción no se aceptan observaciones de ACL: la primera inspección exige que TI retire la escritura de Usuarios en el motor MySQL y que exista una entrega posterior a 0.9.1 registrada en el catálogo.
 
 <p>
-  <a href="evidence/ENTREGA-1.0.3.md"><img alt="Versión 1.0.3" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.3-236176" /></a>
-  <a href="docs/PRUEBAS.md#pendientes-de-aceptación"><img alt="Validación en curso" src="https://img.shields.io/badge/Validaci%C3%B3n-En_curso-946200" /></a>
-  <a href="docs/DECISIONES.md#d03--autorización-y-roles"><img alt="Producción bloqueada" src="https://img.shields.io/badge/Producci%C3%B3n-Bloqueada-9C1F2B" /></a>
+  <a href="evidence/ENTREGA-1.0.5.md"><img alt="Versión 1.0.5" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.5-236176" /></a>
+  <a href="docs/BITACORA.md"><img alt="Validación aceptada" src="https://img.shields.io/badge/Validaci%C3%B3n-Aceptada-236176" /></a>
+  <a href="docs/DECISIONES.md#d09--perfiles-y-catálogo-de-entregas"><img alt="Producción compatible, sin ejecución" src="https://img.shields.io/badge/Producci%C3%B3n-Compatible%2C_sin_ejecuci%C3%B3n-946200" /></a>
   <a href="docs/PLAN.md"><img alt="Aceptación real pendiente de GO" src="https://img.shields.io/badge/Aceptaci%C3%B3n-Pendiente_de_GO-946200" /></a>
 </p>
 
@@ -59,21 +62,21 @@ Estos indicadores enlazan a evidencia fechada; **no son sellos de certificación
 
 | Ámbito | Estado |
 | :--- | :--- |
-| Paquete y distribución | **Acreditado.** Huella A07, manifiesto de la distribución, ACL de la copia protegida y supervisor congelado conformes. |
-| Identidad en validación | **Acreditado por el operador con 1.0.2.** Inicio con la cuenta propietaria mediante runas, DPAPI y huella A07 conformes en el equipo de validación. |
-| Inspección de paquete e instancia | **Pendiente con 1.0.3.** La versión 1.0.2 se detuvo en esta etapa; la corrección está acreditada en el ejecutable y espera la prueba del operador. |
+| Paquete y distribución | **Acreditado.** Huella de la entrega, manifiesto de la distribución, ACL de la copia protegida y supervisor congelado conformes. |
+| Actualización en validación | **Acreditada con 1.0.4.** 0.8.1 / 24 → 0.9.1 / 26 con la cuenta propietaria, observaciones de ACL aceptadas, respaldo, ensayo con 195 documentos, HTTPS UP y diario COMPLETE. |
+| Compatibilidad de producción | **Acreditada con evidencia de solo lectura.** Equipo, cuenta, DPAPI 5/5, servicios, MySQL 8.4.13, scripts idénticos a A07 e integraciones privadas. |
+| ACL del motor en producción | **Pendiente de TI.** Usuarios hereda la creación de archivos y carpetas en D:\Herramientas\mysql-8.4. El actualizador bloquea hasta su corrección. |
 | Observaciones de ACL | **Pendiente de revisión.** El supervisor detecta permisos amplios en la instancia y en el motor, y exige su aceptación expresa en validación. La regularización corresponde a TI. |
-| Flujo completo en validación | **No ejecutado.** Parada, respaldo, ensayo, migración y arranque sobre la instancia real requieren ventana y autorización. |
-| Modalidad de servicios registrados | **Pendiente.** Requiere un laboratorio reservado con cuentas y servicios aislados. |
+| Modalidad de servicios registrados | **Acreditada en laboratorio.** Servicios oficiales con cuenta propietaria sin privilegios; falta la primera ejecución en producción. |
 | Cortes de sesión reales | **Pendiente.** RDP, cierre de sesión y reinicio tienen cobertura automatizada; falta su observación en un Windows de laboratorio. |
-| Producción | **Bloqueada.** Requiere aceptación en validación, revisión independiente y un GO separado. |
+| Producción | **Sin ejecución.** Producción ya está en 0.9.1: la primera ejecución requiere una entrega posterior registrada, la corrección de ACL y un GO separado. |
 
 ## Qué hace el actualizador
 
 | Para la persona que opera | Para la institución |
 | :--- | :--- |
 | Ventana de identificación compacta; la contraseña se escribe sólo en la consola de Windows. | Identidad propietaria acreditada por SID, perfil cargado, ausencia de privilegios administrativos y DPAPI. |
-| Arrastrar o seleccionar el ZIP oficial, con verificación inmediata de la huella A07. | Entrega oficial cotejada byte a byte; scripts instalados comparados con el release verificado. |
+| Arrastrar o seleccionar el ZIP oficial, con verificación inmediata de su huella registrada. | Entrega oficial cotejada byte a byte; scripts instalados comparados con el release verificado. |
 | Una etapa visible a la vez, con la acción vigente y la evidencia que la respalda. | Diario transaccional por ejecución, con estados, eventos, PID, sesión y arranque de Windows. |
 | Confirmaciones separadas para detener, migrar y arrancar, con ventana y referencia. | Ventana de operación registrada con referencia, inicio y término UTC vinculados al SID y al paquete. |
 | Revisión legible de permisos por identidad, SID, máscara, alcance y herencia. | Aceptación de ACL ligada a una huella; una concesión nueva detiene el flujo. |
@@ -90,7 +93,7 @@ Capturas de los widgets reales de PySide6 renderizados con el backend de Windows
   </tr>
   <tr>
     <td><sub><strong>Identificación.</strong> Un solo botón abre la aplicación como cuenta propietaria; Windows solicita la contraseña.</sub></td>
-    <td><sub><strong>Preparar.</strong> Comparación de versiones, entrega A07 y la siguiente acción disponible.</sub></td>
+    <td><sub><strong>Preparar.</strong> Comparación de versiones, entrega registrada y la siguiente acción disponible.</sub></td>
   </tr>
 </table>
 
@@ -148,23 +151,22 @@ flowchart TB
         Scripts --> MySQL
     end
 
-    Prod["Perfil de producción"]
+    Catalogo["Catálogo protegido · entregas registradas"]
 
     Operador --> Auth
     Sup -->|Mutex global y transiciones| Diario
     Sup --> Trabajo
     PS -->|Invocación verificada| Scripts
-    Sup -.->|Rechazado antes de acceder| Prod
+    Catalogo -->|Entrega acreditada| Sup
 
     classDef principal fill:#eef6fa,stroke:#236176,color:#153945
     class Auth,UI,Sup,PS,Diario,Trabajo principal
     classDef oficial fill:#f2f8ef,stroke:#527543,color:#253e1b
     class Scripts,App,MySQL oficial
-    classDef bloqueado fill:#fdf0f1,stroke:#9c1f2b,stroke-dasharray:5 5,color:#5c1219
-    class Prod bloqueado
+    class Catalogo principal
 ```
 
-Azul: componentes del actualizador. Verde: componentes oficiales de SIGER, que el actualizador invoca pero no reemplaza. Rojo discontinuo: el perfil de producción, rechazado antes de cualquier acceso. La interfaz nunca ejecuta operaciones: lanza el supervisor como un proceso separado, que sobrevive al cierre de la ventana y responde mediante una constancia privada.
+Azul: componentes del actualizador. Verde: componentes oficiales de SIGER, que el actualizador invoca pero no reemplaza. El catálogo sólo lo escriben Administradores y SYSTEM; el supervisor vuelve a cotejar la entrega en cada etapa. La interfaz nunca ejecuta operaciones: lanza el supervisor como un proceso separado, que sobrevive al cierre de la ventana y responde mediante una constancia privada.
 
 | Componente | Responsabilidad |
 | :--- | :--- |
@@ -172,7 +174,8 @@ Azul: componentes del actualizador. Verde: componentes oficiales de SIGER, que e
 | `siger_updater/operations.py` | Orquestación de etapas, precondiciones y postcondiciones de cada script oficial. |
 | `siger_updater/journal.py` | Máquina de estados persistente y clasificación de interrupciones. |
 | `siger_updater/runtime.py` | Identidad Windows, ACL, mutex global, huella de procesos y verificación de la distribución. |
-| `siger_updater/files.py` | Lectura estricta del ZIP A07, rutas confinadas y JSON sin claves duplicadas. |
+| `siger_updater/files.py` | Lectura estricta de la entrega, rutas confinadas y JSON sin claves duplicadas. |
+| `siger_updater/catalog.py` | Catálogo protegido de entregas, registro con autorización administrativa y versiones admitidas. |
 | `siger_updater/powershell.py` | Ejecución de PowerShell con canal privado, catálogo de módulos propio y captura categorizada. |
 | `siger_updater/approval.py` | Observaciones de ACL y ventana de operación. |
 | `siger_updater/supervisor.py` | Constancias de respuesta y comprobación del supervisor desde el ejecutable congelado. |
@@ -204,11 +207,11 @@ Azul: componentes del actualizador. Verde: componentes oficiales de SIGER, que e
 ## Seguridad
 
 - **La contraseña nunca pasa por la aplicación.** `runas /profile` abre otra instancia como cuenta propietaria. El supervisor acredita SID, perfil cargado, colmena de registro, ausencia de pertenencia a Administradores y descifrado DPAPI con la sonda oficial.
-- **Equipo, raíz y perfil fijados.** El binario sólo opera el perfil de validación declarado. El de producción es rechazado antes de abrir rutas o lanzar procesos.
+- **Equipo, raíz y perfil fijados.** El binario sólo opera los perfiles declarados de validación y producción, cada uno en su equipo, con su cuenta, raíz y dirección. Sólo validación admite aceptar observaciones de ACL.
 - **Distribución verificable.** La copia protegida pertenece a Administradores, con ACL protegida. Al iniciar se cotejan las ACL y el SHA-256 de cada archivo contra el manifiesto.
 - **Autorización por etapa.** Detener, migrar y arrancar requieren confirmaciones distintas. La parada registra una ventana con referencia y término UTC.
 - **Confinamiento.** Rutas canónicas en una sola unidad, sin enlaces ni puntos de reanálisis. Custodia privada por ejecución, temporales de MySQL bajo control y lanzamientos con rutas y argumentos explícitos.
-- **Integridad de la entrega.** Huella del ZIP A07, inventario interno, JAR activo y candidato, scripts instalados y binarios de Java y MySQL con firmante Authenticode.
+- **Integridad de la entrega.** Huella del ZIP registrada en el binario o en el catálogo protegido, inventario interno, JAR activo y candidato, scripts instalados y binarios de Java y MySQL con firmante Authenticode.
 - **Fallar de forma segura.** Ante cualquier discrepancia el flujo se bloquea con la evidencia preservada. Desde la frontera de migración, incluso un lanzamiento indeterminado se trata como una posible modificación del esquema.
 
 Estos mecanismos describen la implementación; **no constituyen una certificación externa**. La revisión independiente está pendiente. [Decisiones y límites de confianza](docs/DECISIONES.md).
@@ -231,7 +234,7 @@ flowchart LR
 
 | Etapa | Qué acredita | Script oficial |
 | :--- | :--- | :--- |
-| Inspeccionar | Huella A07, release, descriptor de la instancia, rutas y ACL. | — |
+| Inspeccionar | Huella de la entrega, release, descriptor de la instancia, rutas y ACL. | — |
 | Verificar | 0.8.1 / 24 en ejecución, motor propio, modalidad, DPAPI y espacio libre. | Sondas de lectura |
 | **Detener** | Ventana vigente y sin usuarios; instancia detenida con la misma topología. | `Stop.ps1` |
 | Respaldar | Respaldo coherente en una carpeta nueva y privada, con constancia propia. | `Backup.ps1` |
@@ -274,7 +277,7 @@ La comprobación trabaja sólo en la carpeta nueva que crea. No toma el mutex op
 
 1. **Aprovisionar.** TI verifica las huellas del ZIP y del manifiesto por un canal confiable y ejecuta `Guias\Aprovisionar-Portable.ps1` como administrador. Cada versión queda en su propia carpeta protegida; la anterior se preserva.
 2. **Identificarse.** Elegir **Abrir como cuenta propietaria** y completar la autenticación en la consola de Windows. Comprobar **DPAPI acreditada**.
-3. **Inspeccionar.** Seleccionar el ZIP oficial, confirmar **Huella A07 conforme** y elegir **Inspeccionar paquete e instancia**. Revisar y, en validación, aceptar las observaciones de ACL.
+3. **Inspeccionar.** Seleccionar el ZIP oficial, confirmar que su huella es conforme y elegir **Inspeccionar paquete e instancia**. Revisar y, en validación, aceptar las observaciones de ACL.
 4. **Verificar y detener.** Comprobar las precondiciones y autorizar la parada con la referencia y el término de la ventana.
 5. **Respaldar, ensayar, migrar y arrancar.** Cada paso exige la constancia del anterior y una confirmación propia.
 6. **Conservar.** Exportar la bitácora y custodiar el respaldo, el esquema de ensayo, el descriptor anterior y los logs.
@@ -290,8 +293,8 @@ Ante un bloqueo, conservar la custodia, el diario oficial y los logs. El actuali
 | Pruebas reproducibles | [Suite, supervisor congelado, ensayo aislado y pendientes de aceptación](docs/PRUEBAS.md) |
 | Diseño visual | [Lenguaje visual de SIGER aplicado al escritorio](docs/DISENO.md) |
 | Plan y bitácora | [Hitos](docs/PLAN.md) · [bitácora de implementación](docs/BITACORA.md) |
-| **Entrega vigente** | [SIGER Updater 1.0.3](evidence/ENTREGA-1.0.3.md) |
-| Entregas anteriores | [1.0.0](evidence/ENTREGA.md) · [1.0.1](evidence/ENTREGA-1.0.1.md) · [1.0.2](evidence/ENTREGA-1.0.2.md) · [inventario de calificación](evidence/INVENTARIO-ACEPTACION.md) |
+| **Entrega vigente** | [SIGER Updater 1.0.5](evidence/ENTREGA-1.0.5.md) |
+| Entregas anteriores | [1.0.0](evidence/ENTREGA.md) · [1.0.1](evidence/ENTREGA-1.0.1.md) · [1.0.2](evidence/ENTREGA-1.0.2.md) · [1.0.3](evidence/ENTREGA-1.0.3.md) · [1.0.4](evidence/ENTREGA-1.0.4.md) · [inventario de calificación](evidence/INVENTARIO-ACEPTACION.md) |
 
 Las entregas conservan su fecha y alcance. Los ensayos de laboratorio no acreditan por sí mismos una actualización real; la aceptación en validación y la habilitación de producción requieren autorizaciones separadas.
 

@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference='Stop'
 $source=(Resolve-Path -LiteralPath $Distribucion).Path
 $ops='D:\Operaciones-SIGER'
-$version='1.0.4'
+$version='1.0.5'
 $target=Join-Path $ops "Updater-$version"
 $data='D:\SIGER-Updater-Datos'
 $sidType=[System.Security.Principal.SecurityIdentifier]
@@ -83,11 +83,12 @@ function Test-InstalledAcls([string]$Root,[switch]$SoloRaiz,[string]$PrivadoSid)
 if($source -notmatch '^D:\\'){throw 'La distribucion debe estar en D:.'}
 $count=Test-Distribution $source
 if($SoloVerificar){Write-Output "Manifiesto verificado y $count archivos conformes.";return}
-if($env:COMPUTERNAME -cne 'DDN-TEST-SIGER'){throw 'El aprovisionamiento esta reservado al host local de validacion.'}
+$owners=@{'DDN-TEST-SIGER'='DDN-TEST-SIGER\svc-siger-validacion';'DDN-SIGER'='DDN-SIGER\svc-siger'}
+if(-not $owners.ContainsKey($env:COMPUTERNAME)){throw 'El aprovisionamiento esta reservado a los equipos de validacion y produccion.'}
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 if(-not [Security.Principal.WindowsPrincipal]::new($identity).IsInRole($admins)){throw 'Ejecuta el aprovisionamiento como administrador.'}
 if(Test-Path -LiteralPath $target){throw 'Esta version ya esta instalada. Se preserva intacta.'}
-$owner=[Security.Principal.NTAccount]::new('DDN-TEST-SIGER\svc-siger-validacion').Translate($sidType)
+$owner=[Security.Principal.NTAccount]::new($owners[$env:COMPUTERNAME]).Translate($sidType)
 if(Test-Path -LiteralPath $ops){Test-InstalledAcls $ops -SoloRaiz}
 else {New-ProtectedDirectory $ops $users $null}
 if(Test-Path -LiteralPath $data){Test-InstalledAcls $data -SoloRaiz -PrivadoSid $owner.Value}

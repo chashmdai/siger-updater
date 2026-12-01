@@ -8,15 +8,21 @@ import re
 import pywintypes
 import win32security as sec
 
-from .contracts import VALIDATION, require
+from .contracts import PROFILES, require
 
 
 class AclReview:
+    """En validación agrupa concesiones para su aceptación. En los demás perfiles no hay informe: la ACL bloquea."""
+
     def __init__(self, profile):
-        require(profile is VALIDATION and profile.enabled, "Las observaciones de ACL solo se admiten en validación.")
+        require(profile in PROFILES and profile.enabled, "Perfil no habilitado para revisar ACL.")
+        self.accepting = profile.acl_acceptance
         self.grants = {}
 
     def report(self, scope):
+        if not self.accepting:
+            return None
+
         def capture(path, sid, mask, flags):
             inherited = bool(flags & 0x10)
             key = (scope, sid, mask, inherited, "" if inherited else str(path).casefold())
@@ -40,6 +46,8 @@ class AclReview:
         return {"fingerprint": fingerprint, "entries": entries}
 
     def require_known(self, scope, accepted):
+        if not self.accepting:
+            return None
         keys = {(row["scope"], row["sid"], row["mask"], row["inherited"],
                  "" if row["inherited"] else row["firstPath"].casefold()) for row in accepted["entries"]}
         def check(path, sid, mask, flags):

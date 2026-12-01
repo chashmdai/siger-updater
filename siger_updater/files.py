@@ -1,4 +1,4 @@
-"""Lectura estricta y preparación privada de la entrega A07."""
+"""Lectura estricta y preparación privada de una entrega oficial de SIGER."""
 
 import hashlib
 import json
@@ -9,12 +9,11 @@ import shutil
 import stat
 import zipfile
 
-from .contracts import (
-    Blocked, JAR_HASH, SHA256, TARGET_SCHEMA, TARGET_VERSION, ZIP_HASH, ZIP_NAME, ZIP_SIZE, require,
-)
+from .contracts import A07, RELEASE_NAME, SHA256, Blocked, require, version_key
 
-ZIP_ROOT = ZIP_NAME.removesuffix(".zip")
-ITEM_LIMIT = 550
+ZIP_ROOT = A07.root
+ITEM_LIMIT = A07.files - 1
+FILE_LIMIT = 20_000
 EXPANDED_LIMIT = 350_000_000
 REPARSE = 0x400
 CHUNK = 1024 * 1024
@@ -75,9 +74,8 @@ def within(path, parent):
     return path
 
 
-def trusted_zip(path):
+def _local_zip(path):
     path = Path(path)
-    require(path.name == ZIP_NAME, "Selecciona el ZIP oficial de la entrega A07.")
     # Se permite un origen local en C:, incluida la fuente oficial. Solo se lee.
     require(path.is_absolute() and re.fullmatch(r"[A-Za-z]:", path.drive)
             and ".." not in path.parts, "Selecciona un ZIP desde una unidad local.")
@@ -86,8 +84,14 @@ def trusted_zip(path):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and not getattr(info, "st_file_attributes", 0) & REPARSE,
             "El ZIP debe ser un archivo regular.")
-    require(info.st_size == ZIP_SIZE and digest(path) == ZIP_HASH,
-            "El tamaño o la huella SHA-256 del ZIP difieren del registro A07.")
+    return path, info
+
+
+def trusted_zip(path, release=A07):
+    require(Path(path).name == release.zip_name, f"Selecciona el ZIP oficial de la entrega {release.record}.")
+    path, info = _local_zip(path)
+    require(info.st_size == release.zip_size and digest(path) == release.zip_hash,
+            f"El tamaño o la huella SHA-256 del ZIP difieren del registro {release.record}.")
     return path
 
 
@@ -99,14 +103,14 @@ def _relative(name):
     return "/".join(parts)
 
 
-def _index(archive):
+def _index(archive, root=ZIP_ROOT, files=A07.files):
     indexed, occupied, directories = {}, set(), set()
     total = 0
     entries = archive.infolist()
-    require(len(entries) <= ITEM_LIMIT + 200, "El ZIP supera la cantidad admitida de entradas.")
+    require(len(entries) <= (files or FILE_LIMIT) + 200, "El ZIP supera la cantidad admitida de entradas.")
     for entry in entries:
         name = _relative(entry.filename.removesuffix("/"))
-        require(name.split("/")[0] == ZIP_ROOT, "La raíz del ZIP no corresponde a A07.")
+        require(name.split("/")[0] == root, "La raíz del ZIP no corresponde a la entrega.")
         key = name.casefold()
         require(key not in occupied, "Hay nombres duplicados que colisionan en Windows.")
         occupied.add(key)
@@ -119,23 +123,24 @@ def _index(archive):
             require(kind in {0, stat.S_IFDIR}, "Tipo de entrada ZIP incoherente.")
             directories.add(key)
             continue
-        require(kind in {0, stat.S_IFREG} and name.startswith(ZIP_ROOT + "/"), "Entrada ZIP incoherente.")
+        require(kind in {0, stat.S_IFREG} and name.startswith(root + "/"), "Entrada ZIP incoherente.")
         total += entry.file_size
         require(total <= EXPANDED_LIMIT, "El ZIP supera el tamaño admitido tras descompresión.")
-        indexed[name[len(ZIP_ROOT) + 1:]] = entry
+        indexed[name[len(root) + 1:]] = entry
 
-    file_paths = {f"{ZIP_ROOT}/{key}".casefold() for key in indexed}
+    file_paths = {f"{root}/{key}".casefold() for key in indexed}
     for path in file_paths | directories:
         parts = path.split("/")
         require(all("/".join(parts[:index]) not in file_paths for index in range(1, len(parts))),
                 "Un archivo del ZIP colisiona con un directorio.")
-    require(len(indexed) == ITEM_LIMIT + 1, "La cantidad de archivos del ZIP no coincide con A07.")
+    require(len(indexed) == files if files else 2 <= len(indexed) <= FILE_LIMIT,
+            "La cantidad de archivos del ZIP no coincide con su registro.")
     return indexed
 
 
-def _expected(archive, indexed):
+def _expected(archive, indexed, jar_hash=A07.jar_hash):
     name = "SHA256SUMS.txt"
-    require(name in indexed and indexed[name].file_size <= 128_000, "Falta el inventario SHA-256 de A07.")
+    require(name in indexed and indexed[name].file_size <= 1_000_000, "Falta el inventario SHA-256 de la entrega.")
     expected = {}
     for line in archive.read(indexed[name]).decode("utf-8-sig").splitlines():
         fields = line.split(maxsplit=1)
@@ -144,41 +149,73 @@ def _expected(archive, indexed):
         require(key not in expected, "Ruta duplicada en SHA256SUMS.txt.")
         expected[key] = fields[0].lower()
     require(set(expected) == set(indexed) - {name}, "El inventario interno difiere de los archivos del ZIP.")
-    require(expected.get("app/siger-a.jar") == JAR_HASH, "La huella del JAR no coincide con el registro A07.")
+    require(jar_hash is None or expected.get("app/siger-a.jar") == jar_hash,
+            "La huella del JAR no coincide con el registro de la entrega.")
     return expected
 
 
-def stage_zip(source, folder):
-    source = trusted_zip(source)
-    stored = folder / ZIP_NAME
+def _entry_digest(archive, entry):
+    with archive.open(entry) as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def inspect_release(path):
+    """Hechos de una entrega todavía no registrada. Lee el ZIP sin extraerlo."""
+    path, info = _local_zip(path)
+    require(RELEASE_NAME.fullmatch(path.name), "El nombre no corresponde a una entrega oficial de SIGER.")
+    root = path.name.removesuffix(".zip")
+    with zipfile.ZipFile(path) as archive:
+        indexed = _index(archive, root, None)
+        expected = _expected(archive, indexed, None)
+        for name in ("manifest.json", "app/siger-a.jar", "scripts/Test-ServiceIdentity.ps1"):
+            require(name in expected, f"Falta {name} en la entrega.")
+        for name, hash_value in expected.items():
+            require(_entry_digest(archive, indexed[name]) == hash_value,
+                    f"{name} difiere del inventario interno de la entrega.")
+        require(indexed["manifest.json"].file_size <= 1_048_576, "El manifiesto de la entrega es demasiado grande.")
+        manifest = json_object(archive.read(indexed["manifest.json"]).decode("utf-8-sig"))
+    version_key(manifest.get("version"))
+    require(type(manifest.get("schema")) is int and manifest.get("automatedTestsExecuted") is True
+            and manifest.get("jarSha256") == expected["app/siger-a.jar"],
+            "El manifiesto no acredita versión, esquema, pruebas automatizadas y JAR.")
+    return {"zip_name": path.name, "zip_size": info.st_size, "zip_hash": digest(path), "files": len(indexed),
+            "jar_hash": expected["app/siger-a.jar"], "version": manifest["version"], "schema": manifest["schema"],
+            "identity_hash": expected["scripts/Test-ServiceIdentity.ps1"]}
+
+
+def stage_zip(source, folder, release=A07):
+    source = trusted_zip(source, release)
+    stored = folder / release.zip_name
     with source.open("rb") as src, stored.open("xb") as dst:
         shutil.copyfileobj(src, dst, length=CHUNK)
-    trusted_zip(stored)
-    release = folder / ZIP_ROOT
+    trusted_zip(stored, release)
+    staged = folder / release.root
     with zipfile.ZipFile(stored) as archive:
-        indexed = _index(archive)
-        expected = _expected(archive, indexed)
-        release.mkdir()
+        indexed = _index(archive, release.root, release.files)
+        expected = _expected(archive, indexed, release.jar_hash)
+        staged.mkdir()
         for name, entry in indexed.items():
-            target = release.joinpath(*name.split("/"))
+            target = staged.joinpath(*name.split("/"))
             target.parent.mkdir(parents=True, exist_ok=True)
             with archive.open(entry) as src, target.open("xb") as dst:
                 shutil.copyfileobj(src, dst, length=CHUNK)
             if name in expected:
                 require(digest(target) == expected[name], "Una huella interna del release difiere del inventario.")
-    manifest = read_json(release / "manifest.json")
-    require(manifest.get("version") == TARGET_VERSION and manifest.get("schema") == TARGET_SCHEMA
-            and manifest.get("automatedTestsExecuted") is True and manifest.get("jarSha256") == JAR_HASH,
-            "Los metadatos de la candidata no coinciden con el registro A07.")
-    return release, expected
+    manifest = read_json(staged / "manifest.json")
+    require(manifest.get("version") == release.version and manifest.get("schema") == release.schema
+            and manifest.get("automatedTestsExecuted") is True and manifest.get("jarSha256") == release.jar_hash,
+            f"Los metadatos de la candidata no coinciden con el registro {release.record}.")
+    require(expected.get("scripts/Test-ServiceIdentity.ps1") == release.identity_hash,
+            f"La sonda de identidad no coincide con el registro {release.record}.")
+    return staged, expected
 
 
-def verify_release(job):
-    source = trusted_zip(job / ZIP_NAME)
-    staged = within(job / ZIP_ROOT, job)
+def verify_release(job, release=A07):
+    source = trusted_zip(job / release.zip_name, release)
+    staged = within(job / release.root, job)
     with zipfile.ZipFile(source) as archive:
-        indexed = _index(archive)
-        expected = _expected(archive, indexed)
+        indexed = _index(archive, release.root, release.files)
+        expected = _expected(archive, indexed, release.jar_hash)
         expected["SHA256SUMS.txt"] = hashlib.sha256(archive.read(indexed["SHA256SUMS.txt"])).hexdigest()
     actual = set()
     for entry in staged.rglob("*"):

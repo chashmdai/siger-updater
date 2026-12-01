@@ -12,9 +12,20 @@ MASK = 0x1301BF
 NOW = datetime(2026, 12, 1, 18, tzinfo=timezone.utc)
 
 
-def test_acl_exception_cannot_be_built_for_production():
-    with pytest.raises(Blocked, match="solo se admiten"):
-        AclReview(PRODUCTION)
+def test_production_never_accepts_acl_observations(tmp_path):
+    review = AclReview(PRODUCTION)
+    assert review.report("MySQL") is None and review.require_known("MySQL", {"entries": []}) is None
+    assert review.document()["entries"] == []
+    # Sin informe, assert_acl bloquea la primera concesión amplia: es el comportamiento estricto de producción.
+    from siger_updater.runtime import OPERATING_SYSTEM, assert_acl
+    with pytest.raises(Blocked, match="ACL demasiado amplia"):
+        assert_acl(tmp_path, OPERATING_SYSTEM, report=review.report("Instancia SIGER"))
+
+
+def test_acl_review_requires_an_enabled_profile():
+    from dataclasses import replace
+    with pytest.raises(Blocked, match="no habilitado"):
+        AclReview(replace(PRODUCTION, enabled=False))
 
 
 def test_acl_fingerprint_binds_scope_mask_and_explicit_location():

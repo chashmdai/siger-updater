@@ -55,3 +55,11 @@ El adaptador lanza PowerShell con un entorno mínimo y fijo: PATH de System32, m
 Los adaptadores propios emiten un error terminante en la línea `SIGER_UPDATER_ERROR:` con mensaje, identificador, script y línea, y conservan el código de salida 1. Python reduce ese texto a una sola línea acotada y omite valores asociados a nombres de credenciales. La salida libre de los scripts sigue fuera del diario; sólo se registran mensajes del catálogo y este diagnóstico.
 
 Una ejecución bloqueada en inspección o verificación nunca invocó Stop.ps1. La interfaz permite relevarla con una ejecución nueva, sin modificar la anterior más allá del evento RELEVADA. La regla está en `journal.restartable` y la aplican el diario, el supervisor y la interfaz.
+
+## D09 · Perfiles y catálogo de entregas
+
+Un único ejecutable contiene los perfiles de validación y producción. El equipo elige el perfil y la sesión debe pertenecer a su cuenta propietaria. El propósito del descriptor, la rama de MySQL de la sonda y el nombre del mutex provienen del perfil. Sólo validación admite aceptar observaciones de ACL; en producción toda concesión amplia bloquea.
+
+Las entregas se describen con su registro oficial, ZIP, cantidad de archivos, JAR, versión, esquema y huella de la sonda de identidad. A07 está incorporada. Las siguientes se agregan al catálogo D:\Operaciones-SIGER\Catalogo\entregas.json, con propietario Administradores y escritura sólo de Administradores y SYSTEM. El catálogo se valida en cada lectura como la distribución. Lo registra un proceso elevado por UAC que verifica la distribución, cada huella interna y el manifiesto, y exige que el administrador transcriba el SHA-256 del registro oficial. No reemplaza ni retira entradas.
+
+Una ejecución guarda la entrega y la huella del catálogo. En cada etapa la entrega debe seguir acreditada. La instancia debe tener un JAR conocido (línea base 0.8.1 o una entrega acreditada) y la candidata debe ser posterior en versión, sin retroceder el esquema. Los scripts instalados deben coincidir con los de la candidata. No hay firma digital en esta versión.

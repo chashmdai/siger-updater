@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
@@ -8,20 +9,34 @@ import sys
 import pytest
 
 from siger_updater import operations
-from siger_updater.contracts import Blocked, PRODUCTION, VALIDATION
+from siger_updater.contracts import A07, PRODUCTION, VALIDATION, ZIP_NAME, Blocked
 from siger_updater.journal import snapshot
 from siger_updater.runtime import create_private, current_identity
 
 
-def test_production_rejected_before_installation_or_paths(monkeypatch):
-    monkeypatch.setattr(operations, "facts_for_operator", lambda: (PRODUCTION, "sid", "account", True))
+@pytest.fixture(autouse=True)
+def builtin_catalog(monkeypatch):
+    # Las pruebas no dependen del catálogo protegido que exista en este equipo.
+    monkeypatch.setattr(operations, "trusted", lambda: ((A07,), None))
+
+
+@pytest.mark.parametrize("profile", [None, replace(PRODUCTION, enabled=False)])
+def test_unknown_or_disabled_environment_rejected_before_installation_or_paths(monkeypatch, profile):
+    monkeypatch.setattr(operations, "facts_for_operator", lambda: (profile, "sid", "account", True))
 
     def unexpected():
-        pytest.fail("El perfil de producción pasó al acceso operativo.")
+        pytest.fail("Un entorno no habilitado pasó al acceso operativo.")
 
     monkeypatch.setattr(operations, "installation_root", unexpected)
-    with pytest.raises(Blocked, match="Solo se admite validación"):
+    with pytest.raises(Blocked, match="Entorno bloqueado"):
         operations.execute("actualizar", job_id="a" * 32, confirmation="a" * 32)
+
+
+def test_production_owner_check_precedes_path_access(monkeypatch):
+    monkeypatch.setattr(operations, "facts_for_operator", lambda: (PRODUCTION, "sid", r"DDN-SIGER\otro", False))
+    monkeypatch.setattr(operations, "installation_root", lambda: pytest.fail("Se accedió a la instalación."))
+    with pytest.raises(Blocked, match="cuenta propietaria"):
+        operations.execute("detener", job_id="a" * 32, confirmation="a" * 32)
 
 
 def test_wrong_owner_rejected_before_path_access(monkeypatch):
@@ -75,7 +90,7 @@ def test_supervisor_separates_inspection_acl_and_authorization(tmp_path, monkeyp
                 context["aclReview"] = {"fingerprint": fingerprint, "entries": [{"scope": "MySQL"}]}
 
     monkeypatch.setattr(operations, "Operation", SimulatedOperations)
-    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    operations.execute("preparar", source=tmp_path / ZIP_NAME)
     job, _ = snapshot(custody / operations.DATABASE)
     assert job["status"] == "INSPECCIONADA" and "window" not in job["context"]
     with pytest.raises(Blocked, match="acepta"):
@@ -103,7 +118,7 @@ def test_identity_does_not_acquire_mutex_or_create_operational_journal(monkeypat
     monkeypatch.setattr(operations, "verify_installation", lambda _: "distribution")
     monkeypatch.setattr(operations, "root_access", lambda _: base)
     monkeypatch.setattr(operations, "instance_lock", lambda _: pytest.fail("DPAPI usó el mutex operativo."))
-    monkeypatch.setattr(operations, "probe_identity", lambda adapter, actual, name: 1)
+    monkeypatch.setattr(operations, "probe_identity", lambda adapter, actual, name, accepted: 1)
     notices = []
     operations.execute("identidad", notifier=notices.append)
     operations.execute("identidad", notifier=notices.append)
@@ -134,7 +149,7 @@ def test_inspection_restarts_after_block_before_stop(tmp_path, monkeypatch):
                 raise Blocked("Probe.ps1 terminó con código 1 · Common.ps1:72 · CantActivateDocumentInPipeline")
 
     monkeypatch.setattr(operations, "Operation", ProbeFails)
-    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    operations.execute("preparar", source=tmp_path / ZIP_NAME)
     first, _ = snapshot(custody / operations.DATABASE)
     with pytest.raises(Blocked, match="CantActivateDocumentInPipeline"):
         operations.execute("verificar", job_id=first["id"])
@@ -142,7 +157,7 @@ def test_inspection_restarts_after_block_before_stop(tmp_path, monkeypatch):
     assert blocked["status"] == "BLOQUEADA_PREVIA" and blocked["stage"] == "verificar"
     with pytest.raises(Blocked):
         operations.execute("detener", job_id=first["id"], confirmation=first["id"])
-    operations.execute("preparar", source=tmp_path / "synthetic.zip")
+    operations.execute("preparar", source=tmp_path / ZIP_NAME)
     second, events = snapshot(custody / operations.DATABASE)
     assert second["id"] != first["id"] and second["status"] == "INSPECCIONADA"
     assert f"Releva la ejecución {first['id']}" in events[0]["detail"]

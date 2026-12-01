@@ -171,6 +171,12 @@ def verify_installation(root):
     return digest(manifest_path)
 
 
+def lock_name(profile):
+    # Validación conserva el nombre acreditado en 1.0.4: Global\SIGER-Updater-DDN-TEST-SIGER-sigervalidacion.
+    require(profile is not None and profile.enabled, "Equipo sin perfil habilitado.")
+    return f"Global\\SIGER-Updater-{profile.host}-{Path(profile.root).name.lower()}"
+
+
 @contextmanager
 def instance_lock(sid):
     descriptor = sec.ConvertStringSecurityDescriptorToSecurityDescriptor(
@@ -178,7 +184,7 @@ def instance_lock(sid):
     )
     attributes = pywintypes.SECURITY_ATTRIBUTES()
     attributes.SECURITY_DESCRIPTOR = descriptor
-    handle = win32event.CreateMutex(attributes, False, r"Global\SIGER-Updater-DDN-TEST-SIGER-sigervalidacion")
+    handle = win32event.CreateMutex(attributes, False, lock_name(host_profile()))
     acquired = False
     try:
         status = win32event.WaitForSingleObject(handle, 0)
@@ -202,6 +208,37 @@ def process_stamp(pid=None):
         if error.winerror in {87, 1168}:
             return None
         raise
+
+
+class _ShellExecuteInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_ulong), ("fMask", ctypes.c_ulong), ("hwnd", ctypes.c_void_p),
+                ("lpVerb", ctypes.c_wchar_p), ("lpFile", ctypes.c_wchar_p), ("lpParameters", ctypes.c_wchar_p),
+                ("lpDirectory", ctypes.c_wchar_p), ("nShow", ctypes.c_int), ("hInstApp", ctypes.c_void_p),
+                ("lpIDList", ctypes.c_void_p), ("lpClass", ctypes.c_wchar_p), ("hkeyClass", ctypes.c_void_p),
+                ("dwHotKey", ctypes.c_ulong), ("hIcon", ctypes.c_void_p), ("hProcess", ctypes.c_void_p)]
+
+
+def launch_elevated(arguments, directory):
+    """Pide a Windows (UAC) una autorización administrativa para el propio ejecutable. Devuelve su handle."""
+    import subprocess
+    info = _ShellExecuteInfo(cbSize=ctypes.sizeof(_ShellExecuteInfo), fMask=0x40 | 0x100, lpVerb="runas",
+                             lpFile=sys.executable, lpParameters=subprocess.list2cmdline(arguments),
+                             lpDirectory=str(directory), nShow=1)
+    if not ctypes.WinDLL("shell32", use_last_error=True).ShellExecuteExW(ctypes.byref(info)):
+        error = ctypes.get_last_error()
+        require(error != 1223, "Se canceló la autorización administrativa.")
+        raise Blocked("Windows no inició el registro con autorización administrativa.")
+    require(info.hProcess, "Windows no entregó el proceso del registro.")
+    return info.hProcess
+
+
+def process_result(handle):
+    """None mientras el proceso sigue activo; su código de salida cuando termina (y cierra el handle)."""
+    if win32event.WaitForSingleObject(handle, 0) != win32event.WAIT_OBJECT_0:
+        return None
+    code = win32process.GetExitCodeProcess(handle)
+    win32api.CloseHandle(handle)
+    return code
 
 
 def session_id():

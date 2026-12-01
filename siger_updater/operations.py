@@ -10,10 +10,12 @@ import shutil
 import sys
 import uuid
 
+from dataclasses import asdict
+
 from .approval import AclReview, require_acl_ack, require_window, window_record
+from .catalog import find, known_jars, require_upgrade, resolve, trusted
 from .contracts import (
-    Blocked, JAR_HASH, SOURCE_JAR_HASH, SOURCE_SCHEMA, SOURCE_VERSION, TARGET_SCHEMA, TARGET_VERSION,
-    VALIDATION, ZIP_HASH, ZIP_SIZE, check_backup, check_journal, check_originals, check_restore, check_status,
+    MYSQL_HOME, Blocked, check_backup, check_journal, check_originals, check_restore, check_status,
     identity_result, require, same_path,
 )
 from .files import digest, local_path, read_json, stage_zip, verify_release, within
@@ -31,8 +33,7 @@ WORKSPACE = WORK_ROOT
 JOB = re.compile(r"[0-9a-f]{32}")
 OLD = {None, "COMPLETE"}
 GIB = 1024 ** 3
-IDENTITY_HASH = "5b73eb11ec737abb56c7c126df9f6b71be847d8e9087e4083cb9691a395507cd"
-MYSQL_VALIDATION = Path(r"D:\Herramientas\mysql-8.4")
+MYSQL = Path(MYSQL_HOME)
 
 
 def facts_for_operator():
@@ -85,7 +86,7 @@ def _verified_context(facts):
     ) if key in facts}
 
 
-def _instance_descriptor(root, sid, released, review):
+def _instance_descriptor(root, sid, released, review, profile, known):
     writer = OPERATING_SYSTEM | {sid}
     instance = review.report("Instancia SIGER")
     assert_acl(root, writer, ancestors=True, report=instance)
@@ -102,8 +103,8 @@ def _instance_descriptor(root, sid, released, review):
     config = root / "config/instance.json"
     descriptor = read_json(config)
     require(descriptor.get("namespace") == "SIGER-A-2026" and same_path(descriptor.get("root"), str(root))
-            and descriptor.get("ownerSid") == sid and descriptor.get("purpose") == VALIDATION.purpose
-            and descriptor.get("mode") == "INSTITUCIONAL", "El descriptor no corresponde a la validación autorizada.")
+            and descriptor.get("ownerSid") == sid and descriptor.get("purpose") == profile.purpose
+            and descriptor.get("mode") == "INSTITUCIONAL", f"El descriptor no corresponde a {profile.label.lower()}.")
     require(re.fullmatch(r"siger_a_[a-z0-9_]{1,40}", str(descriptor.get("database", ""))), "Esquema ajeno a SIGER.")
     ports = [descriptor.get(key) for key in ("webPort", "mysqlPort")]
     require(len(set(ports)) == 2 and all(type(port) is int and 1024 <= port <= 65535 for port in ports),
@@ -114,14 +115,14 @@ def _instance_descriptor(root, sid, released, review):
             "La ubicación del JAR activo no corresponde a un release de SIGER.")
     assert_acl(active, writer, ancestors=True, report=instance)
     assert_acl(active.parent.parent / "manifest.json", writer, ancestors=True, report=instance)
-    require(descriptor.get("jarSha256", "").lower() in {SOURCE_JAR_HASH, JAR_HASH}
+    require(descriptor.get("jarSha256", "").lower() in known
             and digest(active) == descriptor["jarSha256"].lower(), "El SHA-256 del JAR activo no está acreditado.")
     executables = {}
     for key, scope, binaries in (("javaHome", "Java", ("java.exe",)),
                                  ("mysqlHome", "MySQL", ("mysqld.exe", "mysql.exe", "mysqldump.exe"))):
         top = local_path(Path(descriptor[key]))
-        require(top == MYSQL_VALIDATION if key == "mysqlHome" else top.is_relative_to(release_root),
-                "El directorio del motor o de Java escapa de la topología de validación.")
+        require(top == MYSQL if key == "mysqlHome" else top.is_relative_to(release_root),
+                "El directorio del motor o de Java escapa de la topología acreditada.")
         report = review.report(scope)
         assert_acl(top, writer, ancestors=True, report=report)
         for name in binaries:
@@ -144,7 +145,7 @@ def _instance_descriptor(root, sid, released, review):
         assert_acl(path, writer, report=instance)
         if path.is_file():
             key = path.relative_to(root).as_posix()
-            require(key in released and digest(path) == released[key], "Un script instalado difiere de A07.")
+            require(key in released and digest(path) == released[key], "Un script instalado difiere de la entrega.")
             actual_scripts.add(key)
     require(actual_scripts == {key for key in released if key.startswith("scripts/")},
             "El conjunto de scripts instalados difiere del release verificado.")
@@ -153,7 +154,7 @@ def _instance_descriptor(root, sid, released, review):
     return descriptor, executables
 
 
-def probe_identity(adapter, sid, actor):
+def probe_identity(adapter, sid, actor, accepted):
     root = adapter.root
     av = root / "config/antivirus.json"
     if av.exists():
@@ -161,12 +162,13 @@ def probe_identity(adapter, sid, actor):
                 "La sonda de Defender requiere un temporal en la instancia. La comprobación de consulta se detuvo.")
     installed = local_path(root / "scripts/Test-ServiceIdentity.ps1")
     source = installed.read_bytes()
-    require(hashlib.sha256(source).hexdigest() == IDENTITY_HASH, "La sonda oficial de identidad difiere de A07.")
+    expected = hashlib.sha256(source).hexdigest()
+    require(expected in accepted, "La sonda oficial de identidad difiere de las entregas acreditadas.")
     script = local_path(adapter.temp / "Test-ServiceIdentity.ps1", exists=False)
     if not script.exists():
         with script.open("xb") as stream:
             stream.write(source)
-    require(digest(script) == IDENTITY_HASH, "La copia privada de la sonda de identidad fue alterada.")
+    require(digest(script) == expected, "La copia privada de la sonda de identidad fue alterada.")
     data = adapter.invoke(script, result="identity")
     return identity_result(data, sid, actor)
 
@@ -190,13 +192,13 @@ def _disk_error(error):
     raise Blocked("No se pudo verificar todo el espacio ocupado por la instancia.") from error
 
 
-def _status(adapter, official, root, sid, restore_schema=None):
+def _status(adapter, official, root, sid, restore_schema, profile):
     status = adapter.status(official, restore_schema)
     require(status.get("ownerSid") == sid and same_path(status.get("root"), str(root))
-            and status.get("purpose") == VALIDATION.purpose and status.get("namespace") == "SIGER-A-2026",
+            and status.get("purpose") == profile.purpose and status.get("namespace") == "SIGER-A-2026",
             "La sonda oficial respondió por otra instancia.")
-    require(re.fullmatch(r"8\.4\.[0-9]+(?:[-+][A-Za-z0-9.]+)?", str(status.get("mysqlVersion", ""))),
-            "El MySQL propio no corresponde a la rama 8.4 de validación.")
+    require(re.fullmatch(re.escape(profile.mysql) + r"\.[0-9]+(?:[-+][A-Za-z0-9.]+)?", str(status.get("mysqlVersion", ""))),
+            f"El MySQL propio no corresponde a la rama {profile.mysql} acreditada.")
     return status
 
 
@@ -206,21 +208,21 @@ def _same_topology(status, context):
             and status.get("serviceNames") == base.get("serviceNames"), "Cambió la topología durante la ejecución.")
 
 
-def _old_status(status, *, running):
-    check_status(status, running=running, version=SOURCE_VERSION, schema=SOURCE_SCHEMA,
-                 active_hash=SOURCE_JAR_HASH, phase=OLD)
+def _old_status(status, source, *, running):
+    check_status(status, running=running, version=source["version"], schema=source["schema"],
+                 active_hash=source["jarHash"], phase=OLD)
 
 
-def _target_status(status, *, running, phase):
-    check_status(status, running=running, version=TARGET_VERSION, schema=TARGET_SCHEMA,
-                 active_hash=JAR_HASH, phase={phase})
+def _target_status(status, release, *, running, phase):
+    check_status(status, running=running, version=release.version, schema=release.schema,
+                 active_hash=release.jar_hash, phase={phase})
 
 
 def _prior_facts(adapter, official, root, job_dir, writer, context, *, needs_restore):
     backup = within(job_dir / "respaldo", job_dir)
     assert_tree(backup, writer, private=True)
     result = adapter.backup_facts(official, backup)
-    check_backup(result, str(root), context["original"]["database"], SOURCE_JAR_HASH)
+    check_backup(result, str(root), context["original"]["database"], context["source"]["jarHash"])
     backup_hash = digest(backup / "backup.json")
     if "backupManifest" in context:
         require(backup_hash == context["backupManifest"], "La constancia del respaldo cambió.")
@@ -228,18 +230,19 @@ def _prior_facts(adapter, official, root, job_dir, writer, context, *, needs_res
         restore = within(job_dir / "restauracion", job_dir)
         assert_tree(restore, writer, private=True)
         result_path = restore / "restore-result.json"
-        check_restore(read_json(result_path), str(backup), SOURCE_JAR_HASH)
+        check_restore(read_json(result_path), str(backup), context["source"]["jarHash"])
         require(digest(result_path) == context["restoreManifest"], "La constancia del ensayo cambió.")
     return backup_hash
 
 
-def _check_promotion(root, directory, context, status, phase, report):
+def _check_promotion(root, directory, context, status, phase, report, release):
     path = root / "config/update-state.json"
     writers = OPERATING_SYSTEM | {current_identity()[0]}
     assert_acl(path, writers, private=True, report=report)
     journal = read_json(path)
-    check_journal(journal, phase=phase, backup=str(directory / "respaldo"), previous_hash=SOURCE_JAR_HASH,
-                  previous_jar=context["original"]["activeJar"], candidate_jar=status["activeJar"])
+    check_journal(journal, phase=phase, backup=str(directory / "respaldo"), previous_hash=context["source"]["jarHash"],
+                  previous_jar=context["original"]["activeJar"], candidate_jar=status["activeJar"],
+                  candidate_hash=release.jar_hash, candidate_version=release.version)
     candidate = within(Path(status["activeJar"]), root / "releases")
     tag = candidate.parent.parent.name
     require(re.fullmatch(r"update-[0-9]{8}-[0-9]{6}", tag), "La candidata no quedó en el directorio oficial de promoción.")
@@ -262,18 +265,21 @@ class Operation:
     def log(self, kind, detail):
         self.journal.record(self.job, self.stage, kind, detail)
 
-    def prepare(self, source, context):
-        stage_zip(source, self.folder)
-        self.log("PAQUETE", f"Registro A07. SHA-256 {ZIP_HASH}. {ZIP_SIZE:,} bytes.")
+    def prepare(self, source, context, release):
+        stage_zip(source, self.folder, release)
+        self.log("PAQUETE", f"Registro {release.record}. SHA-256 {release.zip_hash}. {release.zip_size:,} bytes.")
         return context
 
     def run(self, context, source=None):
+        releases, _ = trusted()
+        release = resolve(context.get("release"), releases)
         if self.stage == "preparar":
-            self.prepare(source, context)
-        release, expected = verify_release(self.folder)
-        descriptor, executables = _instance_descriptor(self.root, self.sid, expected, self.review)
+            self.prepare(source, context, release)
+        staged, expected = verify_release(self.folder, release)
+        descriptor, executables = _instance_descriptor(self.root, self.sid, expected, self.review, self.profile,
+                                                       known_jars(releases))
         acl = self.review.document()
-        official = release / "scripts"
+        official = staged / "scripts"
         root = self.root
         descriptor_hash = digest(root / "config/instance.json")
         if self.stage == "preparar":
@@ -289,34 +295,38 @@ class Operation:
         self.adapter.invoke(DATA / "Verify-Targets.ps1", "-JavaHome", descriptor["javaHome"],
                             "-MySqlHome", descriptor["mysqlHome"])
         if self.stage == "verificar":
-            total = probe_identity(self.adapter, self.sid, self.actor)
+            total = probe_identity(self.adapter, self.sid, self.actor, {release.identity_hash})
             self.log("IDENTIDAD", f"{total} de {total} archivos CLIXML verificados por la sonda oficial.")
-        status = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"))
+        status = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile)
         if self.stage == "verificar":
-            _old_status(status, running=True)
+            source = {"version": status.get("manifestVersion"), "schema": status.get("manifestSchema"),
+                      "jarHash": status.get("jarHash")}
+            require_upgrade(release, source["version"], source["schema"], source["jarHash"], releases)
+            _old_status(status, source, running=True)
             if status["mode"] == "Servicios":
                 # SCM inicia otro PowerShell, fuera del adaptador de credenciales.
                 assert_acl(root / "tmp", self.writers, private=True)
             free = disk_check(root, initial=True)
-            context.update(original=_verified_context(status), freeGiB=free)
-            self.log("INSTANCIA", f"SIGER {SOURCE_VERSION} · esquema {SOURCE_SCHEMA} · {status['mode']} · "
+            context.update(original=_verified_context(status), source=source, freeGiB=free)
+            self.log("INSTANCIA", f"SIGER {source['version']} · esquema {source['schema']} · {status['mode']} · "
                                   f"MySQL {status['mysqlVersion']} · {free} GiB disponibles.")
             return context
 
         _same_topology(status, context)
         if self.stage != "arrancar":
-            _old_status(status, running=self.stage == "detener")
+            _old_status(status, context["source"], running=self.stage == "detener")
         else:
-            _target_status(status, running=False, phase="PENDING_START")
+            _target_status(status, release, running=False, phase="PENDING_START")
             report = self.review.require_known("Instancia SIGER", context["aclReview"])
-            require(context.get("officialJournal") == _check_promotion(root, self.folder, context, status, "PENDING_START", report),
+            require(context.get("officialJournal") == _check_promotion(root, self.folder, context, status,
+                                                                       "PENDING_START", report, release),
                     "Cambió el diario oficial tras la promoción.")
         if self.stage in {"actualizar", "arrancar"}:
             check_originals(status, running=False)
-        self._change(context, release, official)
+        self._change(context, staged, official, release)
         return context
 
-    def _change(self, context, release, official):
+    def _change(self, context, staged, official, release):
         root, folder, stage = self.root, self.folder, self.stage
         backup, restore = folder / "respaldo", folder / "restauracion"
         invoke = self.adapter.official
@@ -340,44 +350,44 @@ class Operation:
         elif stage == "ensayar":
             local_path(restore, exists=False)
             require(not restore.exists(), "La carpeta del ensayo debe ser nueva.")
-            invoke(release / "scripts/Restore-Check.ps1", "-BackupDirectory", backup, "-Destination", restore,
+            invoke(staged / "scripts/Restore-Check.ps1", "-BackupDirectory", backup, "-Destination", restore,
                    engine=self.adapter.ps7)
             assert_tree(restore, self.writers, private=True)
             result = read_json(restore / "restore-result.json")
-            check_restore(result, str(backup), SOURCE_JAR_HASH)
+            check_restore(result, str(backup), context["source"]["jarHash"])
             context.update(restoreManifest=digest(restore / "restore-result.json"), restoreSchema=result["schema"],
                            documentsVerified=result["documentsVerified"])
             self.log("RESTAURACION", f"Esquema {result['schema']}. Documentos verificados {result['documentsVerified']}.")
         elif stage == "actualizar":
-            invoke(official / "Update.ps1", "-Release", release, "-BackupDirectory", backup,
+            invoke(official / "Update.ps1", "-Release", staged, "-BackupDirectory", backup,
                    before_spawn=lambda: self.journal.boundary(self.job))
         elif stage == "arrancar":
             invoke(official / "Start.ps1")
         else:
             raise Blocked("Etapa fuera del catálogo.")
 
-        after = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"))
+        after = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile)
         _same_topology(after, context)
         if context.get("restoreSchema"):
             context["originals"] = check_originals(after, running=stage == "arrancar")
         if stage == "actualizar":
-            _target_status(after, running=False, phase="PENDING_START")
-            context["officialJournal"] = _check_promotion(root, folder, context, after, "PENDING_START", report)
+            _target_status(after, release, running=False, phase="PENDING_START")
+            context["officialJournal"] = _check_promotion(root, folder, context, after, "PENDING_START", report, release)
             context["promoted"] = _verified_context(after)
-            self.log("MIGRACION", "Esquema 26 acreditado. Candidata seleccionada, pendiente de arranque.")
+            self.log("MIGRACION", f"Esquema {release.schema} acreditado. Candidata seleccionada, pendiente de arranque.")
         elif stage == "arrancar":
-            _target_status(after, running=True, phase="COMPLETE")
-            context["officialJournal"] = _check_promotion(root, folder, context, after, "COMPLETE", report)
+            _target_status(after, release, running=True, phase="COMPLETE")
+            context["officialJournal"] = _check_promotion(root, folder, context, after, "COMPLETE", report, release)
             context["final"] = _verified_context(after)
-            self.log("HTTPS", "Salud UP, SIGER 0.9.1, esquema 26. Diario oficial COMPLETE.")
+            self.log("HTTPS", f"Salud UP, SIGER {release.version}, esquema {release.schema}. Diario oficial COMPLETE.")
         else:
-            _old_status(after, running=False)
+            _old_status(after, context["source"], running=False)
         require(not any((root / "tmp").glob("client-*.cnf")), "Quedó un temporal de MySQL pendiente de revisión.")
 
 
 def require_owner_session():
     profile, sid, actor, owner = facts_for_operator()
-    require(profile is VALIDATION and profile.enabled, "Entorno bloqueado. Solo se admite validación local.")
+    require(profile is not None and profile.enabled, "Entorno bloqueado. El equipo no tiene un perfil habilitado.")
     require(owner and sid == account_sid(profile.account), "Abre el actualizador con la cuenta propietaria.")
     assert_loaded_profile(sid)
     require(profile.address in validation_address(), "La dirección local de validación no coincide.")
@@ -396,7 +406,7 @@ def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmat
         create_private(folder, sid)
         create_private(folder / "temp", sid)
         adapter = Adapter(shell51(), None, Path(profile.root), folder, lambda *_: None)
-        total = probe_identity(adapter, sid, actor)
+        total = probe_identity(adapter, sid, actor, {release.identity_hash for release in trusted()[0]})
         notifier(f"DPAPI acreditada · perfil Windows cargado · {total} de {total} archivos CLIXML descifrados.")
         return
     with instance_lock(sid) as abandoned:
@@ -421,11 +431,15 @@ def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmat
         if stage == "preparar":
             require(source is not None and (not previous or previous["status"] == "COMPLETA" or restartable(previous)),
                     "Hay una ejecución anterior pendiente o falta un paquete.")
+            releases, catalog_hash = trusted()
+            release = find(Path(source).name, releases)
+            require(release is not None, "La entrega no está registrada en el catálogo protegido.")
             job_id = uuid.uuid4().hex
             folder = base / job_id
             create_private(folder, sid)
             create_private(folder / "temp", sid)
-            context = {"distributionHash": distr, "zipHash": ZIP_HASH, "host": profile.host, "root": profile.root}
+            context = {"distributionHash": distr, "zipHash": release.zip_hash, "host": profile.host,
+                       "root": profile.root, "release": asdict(release), "catalogHash": catalog_hash}
             journal.create(job_id, "PENDIENTE", actor, sid, boot_marker(), context,
                            worker=(os.getpid(), process_stamp(), session_id()))
         else:

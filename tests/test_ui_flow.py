@@ -2,6 +2,7 @@ import os
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import pytest
 from PySide6.QtWidgets import QApplication, QCheckBox, QPushButton
 
 from siger_updater.contracts import VALIDATION
@@ -131,3 +132,57 @@ def test_block_before_stop_offers_a_new_inspection(monkeypatch, tmp_path):
     monkeypatch.setattr(window, "owner", False)
     window.close()
     assert application is not None
+
+
+def test_unregistered_release_offers_administrative_registration(monkeypatch, tmp_path):
+    from siger_updater.contracts import A07
+    from test_catalog import synthetic_release
+    application = QApplication.instance() or QApplication([])
+    monkeypatch.setattr(ui, "facts_for_operator", lambda: (VALIDATION, "sid", "owner", True))
+    monkeypatch.setattr(ui, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(ui, "verify_installation", lambda _: "hash")
+    monkeypatch.setattr(ui, "trusted", lambda: ((A07,), None))
+    window = ui.Window(preview=True)
+    window.identity_ok = True
+    path, _ = synthetic_release(tmp_path)
+    window.select(path)
+    assert window.source is None and window.drop.enroll.isVisibleTo(window) and window.drop.enroll.isEnabled()
+    assert "catálogo protegido" in window.observation and not window.primary.isEnabled()
+    launched = []
+    monkeypatch.setattr(ui, "launch_elevated", lambda arguments, directory: launched.append(arguments) or 77)
+    window.request_enrollment()
+    window.request_enrollment()
+    assert launched == [["--registrar-entrega", str(path)]] and window.enrollment == 77
+    monkeypatch.setattr(ui, "process_result", lambda handle: 1)
+    window.poll_enrollment()
+    assert window.enrollment is None and "no se completó" in window.observation
+    other = tmp_path / "otro.zip"
+    other.write_bytes(b"x")
+    window.select(other)
+    assert not window.drop.enroll.isVisibleTo(window) and "no corresponde a una entrega" in window.observation
+    monkeypatch.setattr(window, "owner", False)
+    window.close()
+    assert application is not None
+
+
+def test_stop_confirmation_names_the_environment_and_versions():
+    from siger_updater.contracts import A07, PRODUCTION
+    application = QApplication.instance() or QApplication([])
+    dialog = ui.Confirm(None, "detener", "PENDIENTE", "", release=A07, source="0.8.1", profile=PRODUCTION)
+    texts = [item.text() for item in dialog.findChildren(ui.QLabel)]
+    assert "Producción · DDN-SIGER" in texts and "0.8.1 → 0.9.1" in texts
+    assert dialog.reference.text().startswith("PRD-")
+    migrate = ui.Confirm(None, "actualizar", "PRD-1", "esquema", release=A07, source="0.8.1", profile=PRODUCTION)
+    assert any("esquema 26 con el JAR de 0.9.1" in text for text in (item.text() for item in migrate.findChildren(ui.QLabel)))
+    assert application is not None
+
+
+@pytest.mark.parametrize("extra", [["--worker", "preparar"], ["--request", "a" * 32], ["--comprobar-interfaz"]])
+def test_enrollment_mode_rejects_other_arguments(monkeypatch, extra):
+    import launcher
+    import sys
+    monkeypatch.setattr(sys, "argv", ["SIGER Updater", "--registrar-entrega", r"D:\x\SIGER-20270115-120000.zip", *extra])
+    monkeypatch.setattr(ui, "enroll", lambda path: pytest.fail("Se aceptó una combinación prohibida."))
+    with pytest.raises(SystemExit) as stop:
+        launcher.main()
+    assert stop.value.code == 2

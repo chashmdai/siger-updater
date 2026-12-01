@@ -3,8 +3,20 @@
 ## Preparar el equipo
 
 1. TI verifica las huellas del ZIP portable y de distribucion.json contra la evidencia de entrega. Extrae en D: y ejecuta Guias\Aprovisionar-Portable.ps1 con PowerShell 7, la carpeta extraída y la huella recibida. El modificador SoloVerificar valida la distribución sin aprovisionarla.
-2. La aplicación 1.0.4 se inicia desde D:\Operaciones-SIGER\Updater-1.0.4\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
-3. En el equipo de validación, la autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
+2. La aplicación 1.0.5 se inicia desde D:\Operaciones-SIGER\Updater-1.0.5\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
+3. El mismo ejecutable opera en DDN-TEST-SIGER (validación) y en DDN-SIGER (producción). Reconoce el equipo, la cuenta propietaria, la raíz y la dirección de cada perfil, y nunca opera una instancia ajena. La autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
+4. En producción no se aceptan observaciones de ACL: toda concesión amplia detiene la inspección. Antes de la primera ejecución, TI retira a Usuarios la creación de archivos y carpetas en D:\Herramientas\mysql-8.4, conservando lectura y ejecución, como indica la evidencia de entrega 1.0.5.
+
+## Registrar una entrega oficial
+
+A07 viene incorporada. Una entrega nueva se registra una sola vez por equipo en el catálogo protegido D:\Operaciones-SIGER\Catalogo\entregas.json, que sólo pueden escribir Administradores y SYSTEM.
+
+1. Copia el ZIP oficial a una unidad local, selecciónalo en la interfaz y elige **Registrar entrega…**.
+2. Windows solicita la autorización de un administrador. El proceso elevado verifica la distribución protegida, la estructura de la entrega y cada huella interna.
+3. El administrador copia en **Huella oficial** el SHA-256 del registro oficial de entrega, indica su referencia (por ejemplo, A08) y confirma el cotejo. Si la huella no coincide con el ZIP, no se registra nada.
+4. Selecciona de nuevo el ZIP. La interfaz muestra la versión y el esquema de la candidata.
+
+El catálogo sólo agrega entradas. La entrega debe ser posterior a la versión instalada, cuyo JAR tiene que corresponder a A07, a la línea base 0.8.1 o a otra entrega registrada. Cada ejecución guarda la entrega y la huella del catálogo en el diario y vuelve a cotejarlas en todas las etapas. Una entrega que cambie los scripts oficiales respecto de los instalados, o que requiera pasos adicionales, necesita una versión nueva del actualizador.
 
 ## Ejecutar la actualización
 

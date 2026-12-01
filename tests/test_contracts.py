@@ -16,10 +16,12 @@ NEW = ROOT + r"\releases\update-20261201-010000\app\siger-a.jar"
 
 
 def test_profiles():
-    assert VALIDATION.enabled
-    assert not PRODUCTION.enabled
+    # Evidencia de producción (2026-12-01): DDN-SIGER 192.168.100.9, MySQL 8.4.13, servicios SIGER y SIGERMySQL.
+    assert VALIDATION.enabled and PRODUCTION.enabled
+    assert VALIDATION.acl_acceptance and not PRODUCTION.acl_acceptance
     assert PRODUCTION.services == ("SIGER", "SIGERMySQL")
-    assert PRODUCTION.mysql == "8.0"
+    assert PRODUCTION.mysql == VALIDATION.mysql == "8.4"
+    assert PRODUCTION.address == "192.168.100.9" and PRODUCTION.account == r"DDN-SIGER\svc-siger"
 
 
 @pytest.fixture

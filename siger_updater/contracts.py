@@ -20,17 +20,20 @@ class Profile:
     mysql: str
     services: tuple[str, str] | None = None
     enabled: bool = False
+    # Sólo el equipo temporal de validación admite aceptar observaciones de ACL. Producción exige ACL estrictas.
+    acl_acceptance: bool = False
 
 
 VALIDATION = Profile(
     "Validación", "DDN-TEST-SIGER", "192.168.100.235", r"D:\sigervalidacion",
-    r"DDN-TEST-SIGER\svc-siger-validacion", "VALIDACION", "8.4", enabled=True,
+    r"DDN-TEST-SIGER\svc-siger-validacion", "VALIDACION", "8.4", enabled=True, acl_acceptance=True,
 )
 PRODUCTION = Profile(
-    "Producción", "DDN-SIGER", ".9", r"D:\SIGER", r"DDN-SIGER\svc-siger",
-    "PRODUCCION", "8.0", ("SIGER", "SIGERMySQL"),
+    "Producción", "DDN-SIGER", "192.168.100.9", r"D:\SIGER", r"DDN-SIGER\svc-siger",
+    "PRODUCCION", "8.4", ("SIGER", "SIGERMySQL"), enabled=True,
 )
 PROFILES = (VALIDATION, PRODUCTION)
+MYSQL_HOME = r"D:\Herramientas\mysql-8.4"
 
 ZIP_NAME = "SIGER-20261201-091441.zip"
 ZIP_SIZE = 168_638_524
@@ -41,8 +44,56 @@ SOURCE_SCHEMA = 24
 SOURCE_JAR_HASH = "6322cc04e2e0bef09480f81700b266ac14cdf715866c02ac28ffa4e864a0ac12"
 TARGET_VERSION = "0.9.1"
 TARGET_SCHEMA = 26
+IDENTITY_HASH = "5b73eb11ec737abb56c7c126df9f6b71be847d8e9087e4083cb9691a395507cd"
 SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
 SID = re.compile(r"S-1-5-21-(?:[0-9]+-){3}[0-9]+")
+VERSION_TEXT = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
+RELEASE_NAME = re.compile(r"SIGER-[0-9]{8}-[0-9]{6}\.zip")
+RECORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/·-]{1,79}")
+
+
+@dataclass(frozen=True)
+class Release:
+    """Entrega oficial acreditada por su registro: ZIP, JAR, versión, esquema y sonda de identidad."""
+    record: str
+    zip_name: str
+    zip_size: int
+    zip_hash: str
+    files: int
+    jar_hash: str
+    version: str
+    schema: int
+    identity_hash: str
+
+    @property
+    def root(self):
+        return self.zip_name.removesuffix(".zip")
+
+
+# Entrega incorporada al binario. Las siguientes se registran en el catálogo protegido.
+A07 = Release("A07", ZIP_NAME, ZIP_SIZE, ZIP_HASH, 551, JAR_HASH, TARGET_VERSION, TARGET_SCHEMA, IDENTITY_HASH)
+# JAR instalados acreditados que no provienen de una entrega del catálogo.
+BASE_JARS = {SOURCE_JAR_HASH: (SOURCE_VERSION, SOURCE_SCHEMA)}
+
+
+def version_key(text):
+    match = VERSION_TEXT.fullmatch(str(text))
+    require(match, "Versión de SIGER no reconocida.")
+    return tuple(int(part) for part in match.groups())
+
+
+def check_release(release):
+    """Coherencia formal de una entrega, incorporada o leída del catálogo."""
+    require(isinstance(release, Release) and RECORD.fullmatch(release.record)
+            and RELEASE_NAME.fullmatch(release.zip_name)
+            and type(release.zip_size) is int and 0 < release.zip_size <= 2_000_000_000
+            and type(release.files) is int and 2 <= release.files <= 20_000
+            and type(release.schema) is int and 1 <= release.schema <= 10_000
+            and all(SHA256.fullmatch(value) and value == value.lower()
+                    for value in (release.zip_hash, release.jar_hash, release.identity_hash)),
+            "Una entrega del catálogo es inválida.")
+    version_key(release.version)
+    return release
 
 
 def require(condition, message):
@@ -107,15 +158,16 @@ def check_backup(data, root, database, jar_hash):
     require(SHA256.fullmatch(str(data.get("manifestSha256", ""))), "Huella del manifiesto de respaldo inválida.")
 
 
-def check_journal(data, *, phase, backup, previous_hash, previous_jar, candidate_jar):
+def check_journal(data, *, phase, backup, previous_hash, previous_jar, candidate_jar,
+                  candidate_hash=JAR_HASH, candidate_version=TARGET_VERSION):
     expected = (
         data.get("phase") == phase,
         same_path(data.get("backup"), backup),
         same_path(data.get("previousJar"), previous_jar),
         str(data.get("previousSha256", "")).lower() == previous_hash,
         same_path(data.get("candidateJar"), candidate_jar),
-        str(data.get("candidateSha256", "")).lower() == JAR_HASH,
-        data.get("candidateVersion") == TARGET_VERSION,
+        str(data.get("candidateSha256", "")).lower() == candidate_hash,
+        data.get("candidateVersion") == candidate_version,
     )
     require(all(expected), "El diario oficial no acredita la misma promoción, candidata y copia de respaldo.")
 

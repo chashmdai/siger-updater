@@ -15,15 +15,16 @@ from PySide6.QtWidgets import (
 import win32ts
 
 from . import VERSION
-from .contracts import Blocked, SOURCE_SCHEMA, SOURCE_VERSION, TARGET_SCHEMA, TARGET_VERSION, ZIP_HASH, ZIP_NAME
-from .files import read_json, trusted_zip
+from .catalog import find, register, resolve, trusted
+from .contracts import RELEASE_NAME, Blocked, require
+from .files import inspect_release, read_json, trusted_zip
 from .handoff import Handoff, signal_ready
 from .journal import FLOW, Journal, restartable
 from .operations import (
     CRITICAL, DATABASE, WORKSPACE, export_evidence, facts_for_operator,
     latest_notice, load_snapshot, observed_worker, require_owner_session, root_access,
 )
-from .runtime import installation_root, verify_installation
+from .runtime import host_profile, installation_root, launch_elevated, process_result, verify_installation
 from .theme import DANGER, MUTED, OK, PRIMARY, THREAD, WARN, app_icon, configure, emblem, glyph, icon_for
 
 STAGES = [
@@ -40,10 +41,17 @@ ACTIONS = {
     "detener": ("Autorizar parada", "SIGER dejará de atender sesiones. El motor MySQL propio seguirá disponible."),
     "respaldar": ("Generar respaldo", "Se creará una copia privada de SQL, originales y configuración."),
     "ensayar": ("Ensayar restauración", "El respaldo se restaurará en un esquema nuevo del MySQL propio."),
-    "actualizar": ("Autorizar actualización", "Se aplicarán V25 y V26 con el JAR de 0.9.1. El arranque requiere otra autorización."),
-    "arrancar": ("Autorizar arranque", "El script oficial acreditará salud HTTPS, versión 0.9.1 y esquema 26."),
+    "actualizar": ("Autorizar actualización", "Se aplicarán las migraciones hasta el esquema {schema} con el JAR de {version}. El arranque requiere otra autorización."),
+    "arrancar": ("Autorizar arranque", "El script oficial acreditará salud HTTPS, versión {version} y esquema {schema}."),
 }
 STEP_ICONS = ("FileArchive", "Square", "Database", "FolderCheck", "ArrowDownToLine", "Activity")
+DROP_HINT = "Entrega oficial registrada en el catálogo protegido"
+REFERENCE_PREFIX = {"VALIDACION": "VAL", "PRODUCCION": "PRD"}
+
+
+def action_text(stage, release):
+    return ACTIONS[stage][1].format(version=release.version if release else "—",
+                                    schema=release.schema if release else "—")
 
 
 def label(text="", role="", *, wrap=False, parent=None):
@@ -162,10 +170,14 @@ class DropArea(QFrame):
         text = QVBoxLayout()
         text.setSpacing(3)
         self.title = label("Arrastra el ZIP oficial o selecciónalo", "railTitle", wrap=True)
-        self.detail = label(ZIP_NAME, "small", wrap=True)
+        self.detail = label(DROP_HINT, "small", wrap=True)
         text.addWidget(self.title)
         text.addWidget(self.detail)
         box.addLayout(text, 1)
+        self.enroll = button("Registrar entrega…", lambda: None, symbol="ShieldCheck")
+        self.enroll.setToolTip("Requiere autorización administrativa de Windows.")
+        self.enroll.setVisible(False)
+        box.addWidget(self.enroll)
         self.pick = button("Seleccionar ZIP…", self.choose, symbol="Upload")
         box.addWidget(self.pick)
 
@@ -196,8 +208,9 @@ class DropArea(QFrame):
 
 
 class Confirm(QDialog):
-    def __init__(self, parent, stage, reference, restore):
+    def __init__(self, parent, stage, reference, restore, *, release=None, source=None, profile=None):
         super().__init__(parent)
+        profile = profile or host_profile()
         self.setWindowTitle(ACTIONS[stage][0])
         self.setFixedWidth(524)
         box = QVBoxLayout(self)
@@ -208,15 +221,16 @@ class Confirm(QDialog):
         heading.addWidget(tile("TriangleExclamationPoint" if stage != "arrancar" else "Activity"))
         heading.addWidget(label(ACTIONS[stage][0], "h2"), 1)
         box.addLayout(heading)
-        box.addWidget(label(ACTIONS[stage][1], wrap=True))
+        box.addWidget(label(action_text(stage, release), wrap=True))
         summary = flat("versionStrip")
         facts = QHBoxLayout(summary)
         facts.setContentsMargins(12, 9, 12, 9)
-        facts.addWidget(label("Validación · DDN-TEST-SIGER", "meta"), 1)
-        facts.addWidget(label("0.8.1 → 0.9.1", "meta"))
+        facts.addWidget(label(f"{profile.label} · {profile.host}" if profile else "Equipo no reconocido", "meta"), 1)
+        facts.addWidget(label(f"{source or '—'} → {release.version if release else '—'}", "meta"))
         box.addWidget(summary)
         if stage == "detener":
-            self.reference = QLineEdit(QDateTime.currentDateTime().toString("'VAL-'yyyyMMdd-HHmmss"))
+            prefix = REFERENCE_PREFIX.get(profile.purpose if profile else "", "VAL")
+            self.reference = QLineEdit(QDateTime.currentDateTime().toString(f"'{prefix}-'yyyyMMdd-HHmmss"))
             self.reference.setAccessibleName("Referencia de la ventana")
             self.deadline = QDateTimeEdit(QDateTime.currentDateTime().addSecs(7200))
             self.deadline.setDisplayFormat("dd/MM/yyyy HH:mm:ss")
@@ -420,6 +434,9 @@ class Window(QMainWindow):
         self.auth_notice = ""
         self.observation = ""
         self.reconciled = set()
+        self.release = None
+        self.enrollment = None
+        self.enroll_path = None
         self.profile, self.sid, self.account, self.owner = facts_for_operator()
         self.setWindowTitle("SIGER Updater")
         self.setWindowIcon(icon())
@@ -543,8 +560,8 @@ class Window(QMainWindow):
         self.inst_label = label("Instalada", "meta")
         self.next_label = label("Candidata", "meta")
         self.v_inst, self.s_inst = label("Por verificar", "version"), label("Instancia activa", "small")
-        self.v_next = label(TARGET_VERSION, "candidate")
-        self.s_next = label(f"Esquema {TARGET_SCHEMA} · Entrega A07", "small")
+        self.v_next = label("—", "candidate")
+        self.s_next = label("Entrega por seleccionar", "small")
         for index, fields in enumerate(((self.inst_label, self.v_inst, self.s_inst),
                                         (self.next_label, self.v_next, self.s_next))):
             items = QVBoxLayout()
@@ -558,6 +575,7 @@ class Window(QMainWindow):
 
         self.drop = DropArea()
         self.drop.files.connect(self.select)
+        self.drop.enroll.clicked.connect(self.request_enrollment)
         operation.addWidget(self.drop)
         self.notice_frame = flat("callout")
         notice = QHBoxLayout(self.notice_frame)
@@ -629,7 +647,8 @@ class Window(QMainWindow):
         foot = QHBoxLayout()
         self.footer = label("", "small")
         foot.addWidget(self.footer, 1)
-        foot.addWidget(label("Producción bloqueada", "alert"))
+        production = bool(self.profile and self.profile.purpose == "PRODUCCION")
+        foot.addWidget(label("Instancia de producción" if production else "Producción bloqueada", "alert"))
         main.addStretch(1)
         main.addLayout(foot)
 
@@ -648,18 +667,62 @@ class Window(QMainWindow):
         self.render()
 
     def select(self, path):
+        self.enroll_path = None
         try:
-            self.source = trusted_zip(path)
+            release = find(Path(path).name, trusted()[0])
+            if release is None:
+                require(RELEASE_NAME.fullmatch(Path(path).name), "El archivo no corresponde a una entrega oficial de SIGER.")
+                self.enroll_path = Path(path)
+                raise Blocked("La entrega no está en el catálogo protegido. Un administrador puede registrarla "
+                              "cotejando su SHA-256 con el registro oficial de entrega.")
+            self.source = trusted_zip(path, release)
+            self.release = release
             self.drop.title.setText("Paquete oficial verificado")
-            self.drop.detail.setText(f"{ZIP_NAME} · Huella A07 conforme")
-            self.drop.setToolTip(f"SHA-256 {ZIP_HASH}")
-            self.observation = "La huella del archivo seleccionado coincide con el registro A07."
+            self.drop.detail.setText(f"{release.zip_name} · Huella {release.record} conforme")
+            self.drop.setToolTip(f"SHA-256 {release.zip_hash}")
+            self.observation = f"La huella del archivo seleccionado coincide con el registro {release.record}."
         except Exception as error:
-            self.source = None
+            self.source = self.release = None
             self.drop.title.setText("Selecciona el paquete oficial")
-            self.drop.detail.setText(ZIP_NAME)
+            self.drop.detail.setText(Path(path).name if self.enroll_path else DROP_HINT)
             self.observation = str(error) if isinstance(error, Blocked) else "Windows no permitió abrir el ZIP seleccionado."
         self.render()
+
+    def request_enrollment(self):
+        if self.enroll_path is None or self.enrollment is not None:
+            return
+        try:
+            self.enrollment = launch_elevated(["--registrar-entrega", str(self.enroll_path)], Path(sys.executable).parent)
+            self.observation = "Registro en curso con autorización administrativa de Windows."
+        except Exception as error:
+            self.observation = str(error) if isinstance(error, Blocked) else "Windows no inició el registro de la entrega."
+        self.render()
+
+    def poll_enrollment(self):
+        if self.enrollment is None:
+            return
+        code = process_result(self.enrollment)
+        if code is None:
+            return
+        self.enrollment, path = None, self.enroll_path
+        if code == 0:
+            self.select(path)
+        else:
+            self.observation = "El registro de la entrega no se completó." if code == 1 else \
+                "El registro de la entrega se detuvo. Revisa la huella y la referencia del registro oficial."
+            self.render()
+
+    def displayed_release(self):
+        if not self.job or restartable(self.job):
+            return self.release
+        try:
+            releases = trusted()[0]
+            context = self.job["context"]
+            if "release" not in context:  # Ejecuciones de 1.0.4, siempre A07.
+                return next((item for item in releases if item.zip_hash == context.get("zipHash")), None)
+            return resolve(context["release"], releases)
+        except Exception:
+            return None
 
     def current_stage(self):
         status = self.job["status"] if self.job else "NUEVA"
@@ -671,6 +734,7 @@ class Window(QMainWindow):
 
     def render(self):
         stage = self.current_stage()
+        release = self.displayed_release()
         status = self.job["status"] if self.job else "NUEVA"
         context = self.job["context"] if self.job else {}
         review = context.get("aclReview", {})
@@ -703,7 +767,7 @@ class Window(QMainWindow):
             title, subtitle = "Revisar precondiciones", ACTIONS["verificar"][1]
             badge, tone = ("ACL por revisar", "warn") if acl_pending else ("En preparación", "info")
         elif current > 0:
-            title, subtitle = STAGES[current][1], ACTIONS[STAGES[current][0]][1]
+            title, subtitle = STAGES[current][1], action_text(STAGES[current][0], release)
             badge, tone = ("Precondiciones conformes", "ok") if status == "PREPARADA" else ("En curso", "info")
         else:
             title, subtitle = "Preparar actualización", "Selecciona la entrega oficial para verificar esta instancia."
@@ -722,19 +786,24 @@ class Window(QMainWindow):
         original = context.get("original")
         promoted = context.get("promoted")
         if original:
-            use_candidate = bool(promoted and not complete)
-            self.v_inst.setText(TARGET_VERSION if use_candidate else SOURCE_VERSION)
-            self.s_inst.setText(f"Esquema {TARGET_SCHEMA if use_candidate else SOURCE_SCHEMA} · {original['mode']}")
+            use_candidate = bool(promoted and not complete and release)
+            self.v_inst.setText(release.version if use_candidate else str(original.get("manifestVersion", "—")))
+            self.s_inst.setText(f"Esquema {release.schema if use_candidate else original.get('manifestSchema', '—')} "
+                                f"· {original['mode']}")
+        self.v_next.setText(release.version if release else "—")
+        self.s_next.setText(f"Esquema {release.schema} · Entrega {release.record}" if release else "Entrega por seleccionar")
         self.inst_label.setText("Instalada antes del cambio" if complete else "Instalada")
         self.next_label.setText("Versión verificada" if complete else "Candidata")
         restart = restartable(self.job)
         self.drop.setVisible(not complete)
-        if self.job and not restart:
+        if self.job and not restart and release:
             self.drop.title.setText("Paquete vinculado a la ejecución")
-            self.drop.detail.setText(f"{ZIP_NAME} · Huella A07 verificada")
-            self.drop.setToolTip(f"SHA-256 {ZIP_HASH}")
+            self.drop.detail.setText(f"{release.zip_name} · Huella {release.record} verificada")
+            self.drop.setToolTip(f"SHA-256 {release.zip_hash}")
         self.drop.pick.setVisible(not self.job or restart)
         self.drop.pick.setEnabled((not self.job or restart) and self.request is None)
+        self.drop.enroll.setVisible(bool(self.enroll_path) and (not self.job or restart))
+        self.drop.enroll.setEnabled(self.ready and self.enrollment is None and self.request is None)
 
         self.acl.setVisible(observations and not acl_pending)
         self.acl.setEnabled(not self.request)
@@ -784,10 +853,10 @@ class Window(QMainWindow):
         )
         window = context.get("window")
         self.footer.setText(f"Ventana {window['reference']}" if window else
-                            "Validación · Sin autorización de parada" if self.ready else
+                            f"{self.profile.label} · Sin autorización de parada" if self.ready and self.profile else
                             "Modo consulta · Ejecución deshabilitada")
 
-        self.render_evidence(context, original, observations, acl_pending)
+        self.render_evidence(context, original, observations, acl_pending, release)
         output = [f"{item['timestamp'][11:19]} UTC   {item['kind']}   {item['detail']}" for item in self.events]
         if not self.job:
             output = [self.identity_notice or "La consola mostrará el resultado de cada etapa."]
@@ -801,14 +870,16 @@ class Window(QMainWindow):
             self.terminal.setPlainText(text)
             bar.setValue(bar.maximum() if follow else previous)
 
-    def render_evidence(self, context, original, observations, acl_pending):
+    def render_evidence(self, context, original, observations, acl_pending, release=None):
         restore = context.get("restoreSchema")
         final = context.get("final")
         backup = context.get("backupManifest")
         facts = {
-            "paquete": "SHA-256 conforme con el registro A07." if self.source or self.job else "Selecciona el ZIP de la entrega A07.",
-            "instancia": (f"SIGER {SOURCE_VERSION} / esquema {SOURCE_SCHEMA} · MySQL {original.get('mysqlVersion', 'acreditado')} "
-                         f"· {original['mode']}" if original else "Versión y motor pendientes de comprobar."),
+            "paquete": (f"SHA-256 conforme con el registro {release.record}." if release and (self.source or self.job)
+                        else "Selecciona el ZIP de una entrega registrada."),
+            "instancia": (f"SIGER {original.get('manifestVersion', '—')} / esquema {original.get('manifestSchema', '—')} "
+                         f"· MySQL {original.get('mysqlVersion', 'acreditado')} · {original['mode']}"
+                         if original else "Versión y motor pendientes de comprobar."),
             "acl": ("Observaciones pendientes de aceptación." if acl_pending else
                     "Aceptadas para esta ejecución." if observations else
                     "Sin observaciones." if context.get("aclReview") else ""),
@@ -856,7 +927,9 @@ class Window(QMainWindow):
             return
         extra = []
         if stage in CRITICAL:
-            confirm = Confirm(self, stage, self.job["reference"], context.get("restoreSchema", ""))
+            confirm = Confirm(self, stage, self.job["reference"], context.get("restoreSchema", ""),
+                              release=self.displayed_release(), profile=self.profile,
+                              source=(context.get("source") or {}).get("version"))
             if not confirm.exec():
                 return
             if stage == "detener":
@@ -899,6 +972,7 @@ class Window(QMainWindow):
     def poll(self):
         if not self.owner or not self.distr:
             return
+        self.poll_enrollment()
         try:
             self.job, self.events = load_snapshot(self.sid)
             if self.request and self.child and self.child.poll() is not None:
@@ -969,6 +1043,109 @@ class Window(QMainWindow):
         self._observe_session("VENTANA_CERRADA",
                               "La ventana se cerró. El supervisor y los scripts no recibieron una orden de cierre.")
         super().closeEvent(event)
+
+
+class EnrollDialog(QDialog):
+    """Registro de una entrega oficial. Se abre sólo en el proceso elevado por Windows (UAC)."""
+
+    def __init__(self, path, facts, profile):
+        super().__init__()
+        self.path = path
+        self.setWindowTitle("Registrar entrega oficial")
+        self.setWindowIcon(icon())
+        self.setFixedWidth(560)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(24, 22, 24, 22)
+        box.setSpacing(12)
+        heading = QHBoxLayout()
+        heading.setSpacing(10)
+        heading.addWidget(tile("ShieldCheck"))
+        heading.addWidget(label("Registrar entrega oficial", "h2"), 1)
+        box.addLayout(heading)
+        box.addWidget(label("Coteja la huella SHA-256 con el registro oficial de entrega. La entrada se agrega al "
+                            "catálogo protegido y no puede reemplazarse desde la interfaz.", "muted", wrap=True))
+        summary = flat("versionStrip")
+        strip = QHBoxLayout(summary)
+        strip.setContentsMargins(12, 9, 12, 9)
+        strip.addWidget(label(f"{profile.label} · {profile.host}", "meta"), 1)
+        strip.addWidget(label(f"SIGER {facts['version']} · esquema {facts['schema']}", "meta"))
+        box.addWidget(summary)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        # Las huellas se muestran completas en dos líneas de 32 caracteres para cotejarlas con el registro oficial.
+        rows = (("ZIP", facts["zip_name"]), ("Tamaño", f"{facts['zip_size']:,} bytes".replace(",", ".")),
+                ("SHA-256 calculado", f"{facts['zip_hash'][:32]}\n{facts['zip_hash'][32:]}"),
+                ("JAR", f"{facts['jar_hash'][:32]}\n{facts['jar_hash'][32:]}"))
+        for row, (name, value) in enumerate(rows):
+            grid.addWidget(label(name, "muted"), row, 0)
+            detail = label(value, "factDetail", wrap=True)
+            detail.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            grid.addWidget(detail, row, 1)
+        self.declared = QLineEdit()
+        self.declared.setPlaceholderText("SHA-256 del registro oficial")
+        self.declared.setAccessibleName("SHA-256 del registro oficial de entrega")
+        self.record = QLineEdit()
+        self.record.setPlaceholderText("Por ejemplo, A08")
+        self.record.setAccessibleName("Referencia del registro oficial de entrega")
+        grid.addWidget(label("Huella oficial"), len(rows), 0)
+        grid.addWidget(self.declared, len(rows), 1)
+        grid.addWidget(label("Registro"), len(rows) + 1, 0)
+        grid.addWidget(self.record, len(rows) + 1, 1)
+        box.addLayout(grid)
+        self.check = QCheckBox("Cotejé la huella con el registro oficial de entrega.")
+        box.addWidget(self.check)
+        self.error = label("", "alert", wrap=True)
+        self.error.setVisible(False)
+        box.addWidget(self.error)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        cancel = button("Volver", self.reject)
+        self.approve = button("Registrar entrega", self.submit, "primary", symbol="ShieldCheck")
+        self.approve.setAutoDefault(False)
+        cancel.setDefault(True)
+        bottom.addWidget(cancel)
+        bottom.addWidget(self.approve)
+        box.addLayout(bottom)
+        for signal in (self.check.toggled, self.declared.textChanged, self.record.textChanged):
+            signal.connect(self.refresh)
+        self.refresh()
+
+    def refresh(self, *_):
+        self.approve.setEnabled(self.check.isChecked() and len(self.declared.text().strip()) == 64
+                                and bool(self.record.text().strip()))
+
+    def submit(self):
+        try:
+            register(self.path, self.declared.text(), self.record.text())
+            self.accept()
+        except Exception as error:
+            self.error.setText(str(error) if isinstance(error, Blocked) else "Windows no permitió registrar la entrega.")
+            self.error.setVisible(True)
+
+
+def enroll(path):
+    """Proceso elevado: verifica la distribución y registra una entrega con la confirmación del administrador."""
+    from .catalog import elevated
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("SIGER Updater")
+    configure(app)
+    profile = host_profile()
+    try:
+        require(profile is not None and profile.enabled, "El equipo no tiene un perfil habilitado.")
+        require(elevated(), "El registro requiere la autorización administrativa de Windows.")
+        verify_installation(installation_root())
+        facts = inspect_release(path)
+    except Exception as error:
+        notice = QDialog()
+        notice.setWindowTitle("Registrar entrega oficial")
+        layout = QVBoxLayout(notice)
+        layout.setContentsMargins(24, 22, 24, 22)
+        layout.addWidget(label(str(error) if isinstance(error, Blocked) else "No se pudo leer la entrega.", wrap=True))
+        layout.addWidget(button("Cerrar", notice.reject))
+        notice.exec()
+        return 2
+    return 0 if EnrollDialog(Path(path), facts, profile).exec() else 1
 
 
 def launch(*, smoke=False, handoff=None):

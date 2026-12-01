@@ -25,6 +25,10 @@ tests\test_frozen_supervisor.py reproduce el fallo de 1.0.2. Tras cargar el lanz
 
 La carpeta indicada no debe existir. Al terminar contiene el diario de comprobación, la constancia respuesta-*.json y resultado.json. Build.ps1 ejecuta la misma comprobación y detiene la entrega si falla.
 
+## Modalidad de servicios
+
+El laboratorio de servicios usa una cuenta local temporal sin privilegios como propietaria. Esa cuenta inicializa la instancia con Init-Server.ps1 y un administrador registra SIGER y SIGERMySQL con Install-Service.ps1. Con la misma cuenta se ejecutan Start.ps1 y la cadena completa a través del adaptador, validada con check_status, check_backup, check_restore, check_journal y check_originals. Requiere un equipo sin servicios SIGER registrados. Al terminar se detiene con Stop.ps1 -AlsoMySql, se retira con Uninstall-Service.ps1 y se eliminan el derecho de inicio como servicio, la cuenta y su perfil. La ejecución del 2026-12-01 está en .lab\servicios-bfbe07ec.
+
 ## Ensayo Windows/MySQL aislado
 
 Usa las dos entregas oficiales desde C:\sigera\release, un binario MySQL 8.4 en D:\Herramientas\mysql-8.4 y puertos propios 3446/19446. El harness coteja las huellas, extrae ambas entregas en su laboratorio y crea un datadir desechable. El flujo ejecuta los scripts oficiales y el adaptador de lectura. El ensayo conserva los artefactos en .lab\ensayo-* y apaga exclusivamente su motor con Stop.ps1 -AlsoMySql al terminar conforme.
