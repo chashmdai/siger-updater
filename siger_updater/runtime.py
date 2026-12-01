@@ -14,6 +14,9 @@ import win32event
 import win32file
 import win32process
 import win32security as sec
+# pywintypes importa win32timezone desde código C al crear fechas con zona (GetProcessTimes).
+# PyInstaller no ve esa importación; sin ella el supervisor congelado falla en process_stamp().
+import win32timezone  # noqa: F401
 import win32ts
 
 from . import VERSION

@@ -1,6 +1,6 @@
 [project]
 name = "siger-updater"
-version = "1.0.2"
+version = "1.0.3"
 requires-python = ">=3.13,<3.14"
 dependencies = ["PySide6-Essentials==6.10.2", "pywin32==311"]
 

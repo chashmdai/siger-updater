@@ -41,3 +41,9 @@ La consola conserva salidas identificadas por contrato, códigos y diagnósticos
 ## D06 · Empaquetado
 
 Distribución x64 en carpeta mediante PyInstaller, con un ejecutable principal y dependencias incluidas. Se eligió este formato para cargar Qt sin autoextracción en un directorio de usuario. El ZIP de Microsoft se fija por SHA-256. El manifiesto de la distribución cubre todos los binarios y guías. El ejecutable generado localmente no dispone de firma de publicación institucional. Antes de aprovisionar, TI debe verificar el ZIP y el manifiesto por un canal confiable.
+
+## D07 · Comprobación del supervisor congelado
+
+Las pruebas desde el código fuente no detectan importaciones hechas por extensiones nativas, como `win32timezone` desde pywintypes. El ejecutable admite `--comprobar-supervisor <carpeta nueva en D:>`. El proceso se lanza a sí mismo como supervisor con las mismas banderas que usa la interfaz (proceso desacoplado y grupo propio). El hijo recorre la ruta nativa de `preparar`: identidad, `Journal.create` con PID, huella de proceso y sesión, la observación del supervisor activo, la consulta de ACL y el cierre de la etapa. Deja la constancia con el mismo escritor que el supervisor operativo. El padre exige el código 0, el vínculo entre la solicitud y el diario, la secuencia de eventos y, en modo congelado, que el PID registrado sea el del proceso iniciado.
+
+La comprobación trabaja sólo en la carpeta privada que crea. No toma el mutex operativo ni abre D:\SIGER-Updater-Datos, la instancia o sus scripts. No requiere la cuenta propietaria. Rechaza cualquier argumento operativo. Build.ps1 detiene la entrega si la comprobación falla.

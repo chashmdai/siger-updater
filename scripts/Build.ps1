@@ -29,7 +29,7 @@ $dist=(New-Item -ItemType Directory -Path "$root\dist\$tag" -Force).FullName
 $env:PYINSTALLER_CONFIG_DIR=Join-Path $work 'pyinstaller-cache'
 & $python "$root\scripts\Render-UI.py" --icon "$work\sig.ico"
 if($LASTEXITCODE){throw 'Fallo al crear el icono.'}
-& $python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name 'SIGER Updater' --icon "$work\sig.ico" --workpath "$work\work" --specpath $work --distpath $dist --add-data "$root\siger_updater\data:siger_updater\data" "$root\launcher.py"
+& $python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name 'SIGER Updater' --icon "$work\sig.ico" --workpath "$work\work" --specpath $work --distpath $dist --hidden-import win32timezone --add-data "$root\siger_updater\data:siger_updater\data" "$root\launcher.py"
 if($LASTEXITCODE){throw 'PyInstaller fallo.'}
 $bundle=Join-Path $dist 'SIGER Updater'
 $portable=Join-Path $bundle 'PowerShell7'
@@ -63,7 +63,16 @@ $exe=Start-Process -FilePath "$bundle\SIGER Updater.exe" -ArgumentList '--versio
 if(-not $exe.WaitForExit(30000) -or $exe.ExitCode -ne 0){throw 'El ejecutable portable no supero la prueba de salida.'}
 $gui=Start-Process -FilePath "$bundle\SIGER Updater.exe" -ArgumentList '--comprobar-interfaz' -PassThru -WorkingDirectory $bundle -WindowStyle Hidden
 if(-not $gui.WaitForExit(30000) -or $gui.ExitCode -ne 0){throw 'La interfaz congelada no supero la prueba de carga.'}
-[pscustomobject]@{version=$version;distribucion=$bundle;manifiestoSha256=$manifest;archivos=$index.Count;PowerShell=$stable}|ConvertTo-Json |
+# El ejecutable inicia su supervisor desacoplado y valida la respuesta. Regresion de 1.0.2 (win32timezone).
+$check=Join-Path $work 'comprobacion-supervisor'
+$sup=Start-Process -FilePath "$bundle\SIGER Updater.exe" -ArgumentList @('--comprobar-supervisor',"`"$check`"") -PassThru -WorkingDirectory $bundle -WindowStyle Hidden
+if(-not $sup.WaitForExit(180000) -or $sup.ExitCode -ne 0){throw 'El supervisor congelado no supero la comprobacion de solicitud y respuesta.'}
+$supervisor=Get-Content -Raw -LiteralPath "$check\resultado.json" | ConvertFrom-Json
+if(-not $supervisor.conforme -or -not $supervisor.congelado -or $supervisor.pidRegistrado -ne $supervisor.pidSupervisor){
+    throw 'La respuesta del supervisor congelado no es conforme.'
+}
+[pscustomobject]@{version=$version;distribucion=$bundle;manifiestoSha256=$manifest;archivos=$index.Count;PowerShell=$stable;
+    supervisor=[ordered]@{conforme=$supervisor.conforme;solicitud=$supervisor.solicitud;pid=$supervisor.pidSupervisor;aviso=$supervisor.aviso;comprobacion=$check}}|ConvertTo-Json -Depth 4 |
     Set-Content -Encoding utf8 -LiteralPath "$dist\resultado-build.json"
 if(-not $SinZip){
     $artifact="$dist\SIGER-Updater-$version-win-x64.zip"
