@@ -5,7 +5,7 @@
 <h1 align="center">SIGER Updater</h1>
 <p align="center"><strong>Defensoría de la Niñez</strong><br />Actualización local, supervisada y verificable de SIGER en Windows</p>
 
-<p align="center"><a href="evidence/ENTREGA-1.0.5.md"><strong>Versión 1.0.5 · aceptada en validación</strong></a><br />Un ejecutable para validación y producción · estado documentado al 01/12/2026</p>
+<p align="center"><a href="evidence/ENTREGA-1.0.6.md"><strong>Versión 1.0.6 · aceptada en validación</strong></a><br />Un ejecutable para validación y producción · estado documentado al 01/12/2026</p>
 
 <p align="center"><a href="#calidad-y-verificación">Calidad</a> · <a href="#estado-del-proyecto">Estado</a> · <a href="#qué-hace-el-actualizador">Capacidades</a> · <a href="#la-aplicación">Capturas</a> · <a href="#arquitectura">Arquitectura</a> · <a href="#seguridad">Seguridad</a> · <a href="#flujo-de-actualización">Flujo</a> · <a href="#compilación-y-pruebas">Compilación</a> · <a href="#operación">Operación</a> · <a href="#documentación">Documentación</a></p>
 
@@ -22,19 +22,19 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 ## Calidad y verificación
 
 <p align="center">
-  <a href="docs/PRUEBAS.md"><img alt="141 pruebas aprobadas" src="https://img.shields.io/badge/Pruebas-141_aprobadas-236176?style=for-the-badge" /></a>
-  <a href="evidence/ENTREGA-1.0.5.md"><img alt="0 fallos en el corte 1.0.5" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
+  <a href="docs/PRUEBAS.md"><img alt="146 pruebas aprobadas" src="https://img.shields.io/badge/Pruebas-146_aprobadas-236176?style=for-the-badge" /></a>
+  <a href="evidence/ENTREGA-1.0.6.md"><img alt="0 fallos en el corte 1.0.6" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
 </p>
 <p align="center">
   <a href="tests/test_contracts.py"><img alt="Contratos y autorización: 34" src="https://img.shields.io/badge/Contratos_y_autorizaci%C3%B3n-34-435A64" /></a>
   <a href="tests/test_catalog.py"><img alt="Catálogo y entregas: 16" src="https://img.shields.io/badge/Cat%C3%A1logo_y_entregas-16-435A64" /></a>
-  <a href="tests/test_journal.py"><img alt="Diario y supervisor: 41" src="https://img.shields.io/badge/Diario_y_supervisor-41-435A64" /></a>
+  <a href="tests/test_journal.py"><img alt="Diario y supervisor: 43" src="https://img.shields.io/badge/Diario_y_supervisor-43-435A64" /></a>
   <a href="tests/test_files_runtime.py"><img alt="Archivos, ACL y PowerShell: 29" src="https://img.shields.io/badge/Archivos%2C_ACL_y_PowerShell-29-435A64" /></a>
   <a href="tests/test_frozen_supervisor.py"><img alt="Supervisor congelado: 11" src="https://img.shields.io/badge/Supervisor_congelado-11-435A64" /></a>
-  <a href="tests/test_ui_flow.py"><img alt="Interfaz: 10" src="https://img.shields.io/badge/Interfaz-10-435A64" /></a>
+  <a href="tests/test_ui_flow.py"><img alt="Interfaz: 13" src="https://img.shields.io/badge/Interfaz-13-435A64" /></a>
 </p>
 
-**Resultados documentados al 01/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 141 casos aprobados, uno de ellos ejecutado sobre el binario aprovisionado. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
+**Resultados documentados al 01/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 146 casos aprobados, uno de ellos ejecutado sobre el binario aprovisionado. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
 
 | Verificación | Resultado acreditado |
 | :--- | :--- |
@@ -52,7 +52,7 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 > **Producción compatible, aún sin ejecución.** El mismo ejecutable reconoce el equipo de producción y su cuenta propietaria. En producción no se aceptan observaciones de ACL: la primera inspección exige que TI retire la escritura de Usuarios en el motor MySQL y que exista una entrega posterior a 0.9.1 registrada en el catálogo.
 
 <p>
-  <a href="evidence/ENTREGA-1.0.5.md"><img alt="Versión 1.0.5" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.5-236176" /></a>
+  <a href="evidence/ENTREGA-1.0.6.md"><img alt="Versión 1.0.6" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.6-236176" /></a>
   <a href="docs/BITACORA.md"><img alt="Validación aceptada" src="https://img.shields.io/badge/Validaci%C3%B3n-Aceptada-236176" /></a>
   <a href="docs/DECISIONES.md#d09--perfiles-y-catálogo-de-entregas"><img alt="Producción compatible, sin ejecución" src="https://img.shields.io/badge/Producci%C3%B3n-Compatible%2C_sin_ejecuci%C3%B3n-946200" /></a>
   <a href="docs/PLAN.md"><img alt="Aceptación real pendiente de GO" src="https://img.shields.io/badge/Aceptaci%C3%B3n-Pendiente_de_GO-946200" /></a>
@@ -294,8 +294,8 @@ Ante un bloqueo, conservar la custodia, el diario oficial y los logs. El actuali
 | Pruebas reproducibles | [Suite, supervisor congelado, ensayo aislado y pendientes de aceptación](docs/PRUEBAS.md) |
 | Diseño visual | [Lenguaje visual de SIGER aplicado al escritorio](docs/DISENO.md) |
 | Plan y bitácora | [Hitos](docs/PLAN.md) · [bitácora de implementación](docs/BITACORA.md) |
-| **Entrega vigente** | [SIGER Updater 1.0.5](evidence/ENTREGA-1.0.5.md) |
-| Entregas anteriores | [1.0.0](evidence/ENTREGA.md) · [1.0.1](evidence/ENTREGA-1.0.1.md) · [1.0.2](evidence/ENTREGA-1.0.2.md) · [1.0.3](evidence/ENTREGA-1.0.3.md) · [1.0.4](evidence/ENTREGA-1.0.4.md) · [inventario de calificación](evidence/INVENTARIO-ACEPTACION.md) |
+| **Entrega vigente** | [SIGER Updater 1.0.6](evidence/ENTREGA-1.0.6.md) |
+| Entregas anteriores | [1.0.0](evidence/ENTREGA.md) · [1.0.1](evidence/ENTREGA-1.0.1.md) · [1.0.2](evidence/ENTREGA-1.0.2.md) · [1.0.3](evidence/ENTREGA-1.0.3.md) · [1.0.4](evidence/ENTREGA-1.0.4.md) · [1.0.5](evidence/ENTREGA-1.0.5.md) · [inventario de calificación](evidence/INVENTARIO-ACEPTACION.md) |
 
 Las entregas conservan su fecha y alcance. Los ensayos de laboratorio no acreditan por sí mismos una actualización real; la aceptación en validación y la habilitación de producción requieren autorizaciones separadas.
 

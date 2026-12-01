@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QFontDatabase, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox
-from siger_updater.contracts import VALIDATION, ZIP_NAME
+from siger_updater.contracts import VALIDATION, ZIP_HASH, ZIP_NAME
 from siger_updater.theme import configure, emblem
 from siger_updater.ui import AclDialog, AuthWindow, Confirm, Window
 
@@ -71,7 +71,7 @@ def screenshots(app, folder):
     }
     job = {
         "id": "a" * 32, "stage": "preparar", "status": "INSPECCIONADA", "reference": "SIMULACION",
-        "context": {"aclReview": review},
+        "context": {"aclReview": review, "zipHash": ZIP_HASH},
     }
     window.source = Path(r"D:\Operaciones-SIGER\Entregas") / ZIP_NAME
     window.job = deepcopy(job)
@@ -82,7 +82,8 @@ def screenshots(app, folder):
     acl.close()
 
     window.job["context"].update(aclAccepted=review["fingerprint"],
-                                 original={"mode": "Proceso", "mysqlVersion": "8.4.13"})
+                                 original={"mode": "Proceso", "mysqlVersion": "8.4.13", "manifestVersion": "0.8.1",
+                                           "manifestSchema": 24})
     window.job.update(stage="verificar", status="PREPARADA")
     window.render()
     save(window, "07-lista-para-parada")

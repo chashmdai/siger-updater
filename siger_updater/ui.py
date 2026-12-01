@@ -437,6 +437,7 @@ class Window(QMainWindow):
         self.release = None
         self.enrollment = None
         self.enroll_path = None
+        self.renewed = None
         self.profile, self.sid, self.account, self.owner = facts_for_operator()
         self.setWindowTitle("SIGER Updater")
         self.setWindowIcon(icon())
@@ -647,8 +648,9 @@ class Window(QMainWindow):
         foot = QHBoxLayout()
         self.footer = label("", "small")
         foot.addWidget(self.footer, 1)
-        production = bool(self.profile and self.profile.purpose == "PRODUCCION")
-        foot.addWidget(label("Instancia de producción" if production else "Producción bloqueada", "alert"))
+        # Desde 1.0.5 el binario opera ambos perfiles: la etiqueta nombra el entorno, no un bloqueo.
+        foot.addWidget(label(f"Instancia de {self.profile.label.lower()}" if self.profile else "Equipo no reconocido",
+                             "alert"))
         main.addStretch(1)
         main.addLayout(foot)
 
@@ -713,7 +715,7 @@ class Window(QMainWindow):
             self.render()
 
     def displayed_release(self):
-        if not self.job or restartable(self.job):
+        if not self.job or restartable(self.job) or self.renewing():
             return self.release
         try:
             releases = trusted()[0]
@@ -724,10 +726,14 @@ class Window(QMainWindow):
         except Exception:
             return None
 
+    def renewing(self):
+        """La última ejecución está COMPLETA y el operador pidió preparar una nueva; el diario no cambia."""
+        return bool(self.job) and self.job["status"] == "COMPLETA" and self.job["id"] == self.renewed
+
     def current_stage(self):
         status = self.job["status"] if self.job else "NUEVA"
         if status == "COMPLETA":
-            return None
+            return "preparar" if self.renewing() else None
         if restartable(self.job):
             return "preparar"
         return next((stage for stage, values in FLOW.items() if values[0] == status), None)
@@ -735,13 +741,14 @@ class Window(QMainWindow):
     def render(self):
         stage = self.current_stage()
         release = self.displayed_release()
+        fresh = self.renewing()
         status = self.job["status"] if self.job else "NUEVA"
-        context = self.job["context"] if self.job else {}
+        context = self.job["context"] if self.job and not fresh else {}
         review = context.get("aclReview", {})
         observations = bool(review.get("entries"))
         acl_pending = observations and context.get("aclAccepted") != review["fingerprint"]
         blocked = status.startswith(("BLOQUEADA", "INTERRUMPIDA"))
-        complete = status == "COMPLETA"
+        complete = status == "COMPLETA" and not fresh
         current = FLOW[stage][2] if stage else -1
         if self.job and self.job["stage"] and (status == "EN_CURSO" or blocked):
             current = FLOW[self.job["stage"]][2]
@@ -790,11 +797,14 @@ class Window(QMainWindow):
             self.v_inst.setText(release.version if use_candidate else str(original.get("manifestVersion", "—")))
             self.s_inst.setText(f"Esquema {release.schema if use_candidate else original.get('manifestSchema', '—')} "
                                 f"· {original['mode']}")
+        else:
+            self.v_inst.setText("Por verificar")
+            self.s_inst.setText("Instancia activa")
         self.v_next.setText(release.version if release else "—")
         self.s_next.setText(f"Esquema {release.schema} · Entrega {release.record}" if release else "Entrega por seleccionar")
         self.inst_label.setText("Instalada antes del cambio" if complete else "Instalada")
         self.next_label.setText("Versión verificada" if complete else "Candidata")
-        restart = restartable(self.job)
+        restart = restartable(self.job) or fresh
         self.drop.setVisible(not complete)
         if self.job and not restart and release:
             self.drop.title.setText("Paquete vinculado a la ejecución")
@@ -808,7 +818,7 @@ class Window(QMainWindow):
         self.acl.setVisible(observations and not acl_pending)
         self.acl.setEnabled(not self.request)
         self.acl.setText("Revisar ACL" if acl_pending else "Ver ACL aceptadas")
-        self.evidence.setEnabled(bool(self.job) and self.owner and not self.preview)
+        self.evidence.setEnabled(bool(self.job) and not fresh and self.owner and not self.preview)
         message = self.observation
         message_tone = "info"
         if not self.ready:
@@ -818,7 +828,7 @@ class Window(QMainWindow):
         if status.endswith("TRAS_LIMITE"):
             message = "Update.ps1 pudo intervenir el esquema. Conserva el diario oficial y consulta el manual."
             message_tone = "danger"
-        elif restart:
+        elif restart and not fresh:
             message = ("Bloqueada antes de la parada; SIGER no se detuvo. Corrige la causa y selecciona el ZIP para "
                        "iniciar una ejecución nueva. Esta queda como evidencia.")
             message_tone = "warn"
@@ -844,12 +854,11 @@ class Window(QMainWindow):
         elif acl_pending and stage == "verificar":
             action = "Revisar observaciones de ACL"
         else:
-            action = ACTIONS[stage][0] if stage else "Continuación bloqueada"
+            action = ACTIONS[stage][0] if stage else "Nueva actualización" if complete else "Continuación bloqueada"
         self.primary.setText(action)
-        self.primary.setVisible(not complete)
         self.primary.setEnabled(
             self.ready and self.owner and not self.request and (
-                not self.identity_ok or bool(stage and (stage != "preparar" or self.source)))
+                not self.identity_ok or complete or bool(stage and (stage != "preparar" or self.source)))
         )
         window = context.get("window")
         self.footer.setText(f"Ventana {window['reference']}" if window else
@@ -858,7 +867,7 @@ class Window(QMainWindow):
 
         self.render_evidence(context, original, observations, acl_pending, release)
         output = [f"{item['timestamp'][11:19]} UTC   {item['kind']}   {item['detail']}" for item in self.events]
-        if not self.job:
+        if not self.job or fresh:
             output = [self.identity_notice or "La consola mostrará el resultado de cada etapa."]
         elif status == "EN_CURSO" and self.observation:
             output.append(self.observation)
@@ -916,6 +925,17 @@ class Window(QMainWindow):
             return
         if not self.identity_ok:
             self.start_identity()
+            return
+        if self.job and self.job["status"] == "COMPLETA" and not self.renewing():
+            # Nueva actualización: sólo prepara la selección. La ejecución se crea al inspeccionar.
+            self.renewed = self.job["id"]
+            self.source = self.release = self.enroll_path = None
+            self.drop.title.setText("Arrastra el ZIP oficial o selecciónalo")
+            self.drop.detail.setText(DROP_HINT)
+            self.drop.setToolTip("")
+            self.observation = ("Selecciona la entrega de la nueva actualización. La ejecución anterior, su diario y "
+                                "sus evidencias se conservan.")
+            self.render()
             return
         stage = self.current_stage()
         if not stage:

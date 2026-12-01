@@ -3,7 +3,7 @@
 ## Preparar el equipo
 
 1. TI verifica las huellas del ZIP portable y de distribucion.json contra la evidencia de entrega. Extrae en D: y ejecuta Guias\Aprovisionar-Portable.ps1 con PowerShell 7, la carpeta extraída y la huella recibida. El modificador SoloVerificar valida la distribución sin aprovisionarla.
-2. La aplicación 1.0.5 se inicia desde D:\Operaciones-SIGER\Updater-1.0.5\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
+2. La aplicación 1.0.6 se inicia desde D:\Operaciones-SIGER\Updater-1.0.6\SIGER Updater.exe. El aprovisionamiento reutiliza la custodia protegida D:\SIGER-Updater-Datos cuando existe. Cada versión dispone de su carpeta para preservar el ejecutable anterior.
 3. El mismo ejecutable opera en DDN-TEST-SIGER (validación) y en DDN-SIGER (producción). Reconoce el equipo, la cuenta propietaria, la raíz y la dirección de cada perfil, y nunca opera una instancia ajena. La autorización de ventana se registra en la interfaz al confirmar la parada. Usa la referencia acordada y verifica la fecha y hora de término. Registra la persona autorizada en la bitácora institucional.
 4. En producción no se aceptan observaciones de ACL: toda concesión amplia detiene la inspección. Antes de la primera ejecución, TI retira a Usuarios la creación de archivos y carpetas en D:\Herramientas\mysql-8.4, conservando lectura y ejecución, como indica la evidencia de entrega 1.0.5.
 

@@ -49,3 +49,11 @@
 - GO para retirar de D:\SIGER-Updater-Datos la concesión a la cuenta administrativa compartida. Se respaldaron las ACL de 1.762 elementos y el inventario de 1.545 archivos. Se retiró solo esa concesión. Las evidencias quedaron idénticas y la custodia volvió a cumplir las reglas del actualizador.
 - Copia protegida 1.0.5 instalada y verificada. La detección de solo lectura reconoce el perfil, la cuenta, el catálogo (solo A07) y la instancia 0.9.1 / 26, y rechaza repetir A07.
 - Procedimiento y guion de corrección de la ACL de MySQL en producción, ensayados en réplicas, incluida la vuelta atrás. Alcance funcional congelado en 1.0.5.
+
+## 2026-12-01 · Versión 1.0.6
+
+- Prueba del operador con 1.0.5 en validación: autenticación conforme y DPAPI 1 de 1.
+- Defecto: con la última ejecución COMPLETA, la interfaz ocultaba el botón principal y la selección del ZIP, y no ofrecía ninguna acción. El diario y el supervisor ya admitían una ejecución nueva después de una COMPLETA. Corrección: en ese estado el botón principal ofrece «Nueva actualización». Al pulsarlo prepara la selección de una entrega, incluido su registro, sin modificar el diario. La ejecución nueva se crea al inspeccionar y la anterior conserva estado, eventos y carpeta.
+- Defecto: la etiqueta inferior decía «Producción bloqueada» en validación aunque desde 1.0.5 el binario opera ambos perfiles. Ahora nombra el entorno: «Instancia de validación» o «Instancia de producción».
+- Dos defectos de la corrección, detectados en la revisión: la versión instalada de la ejecución anterior seguía visible y el aviso de bloqueo previo aparecía en la preparación nueva. Ambos quedaron corregidos y cubiertos por la prueba de regresión.
+- El generador de capturas usaba el contexto simulado de 1.0.3 y mostraba versiones vacías. Se completó; las capturas del README se regeneraron con identidad sintética.

@@ -15,6 +15,8 @@ Instala CPython 3.13.14 x64 en D: con un gestor portable, crea .venv y usa requi
 
 El build descarga, si hace falta, el ZIP de PowerShell 7.7.0 x64 y exige la huella 7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f publicada para el recurso. El ensayo busca el mismo runtime previamente extraído en .tools\PowerShell7.
 
+Ejecuta la suite desde Windows PowerShell elevada. Git Bash (MSYS) cambia el propietario predeterminado de los archivos que crea a la cuenta del usuario; con él fallan las pruebas del catálogo, que esperan el propietario Administradores de un proceso elevado.
+
 ## Supervisor congelado
 
 tests\test_frozen_supervisor.py reproduce el fallo de 1.0.2. Tras cargar el lanzador, bloquea toda importación que no provenga de una sentencia import, como ocurre en el ejecutable de PyInstaller, y recorre la ruta nativa de preparar. Sin la corrección falla con «Módulo ausente: win32timezone». Para comprobar una distribución construida:

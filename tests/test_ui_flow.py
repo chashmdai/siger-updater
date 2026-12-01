@@ -186,3 +186,66 @@ def test_enrollment_mode_rejects_other_arguments(monkeypatch, extra):
     with pytest.raises(SystemExit) as stop:
         launcher.main()
     assert stop.value.code == 2
+
+
+def _completed_window(monkeypatch, tmp_path, profile=VALIDATION):
+    from siger_updater.contracts import A07
+    monkeypatch.setattr(ui, "facts_for_operator", lambda: (profile, "sid", "owner", True))
+    monkeypatch.setattr(ui, "installation_root", lambda: tmp_path)
+    monkeypatch.setattr(ui, "verify_installation", lambda _: "hash")
+    monkeypatch.setattr(ui, "trusted", lambda: ((A07,), None))
+    window = ui.Window(preview=True)
+    window.identity_ok = True
+    window.job = {"id": "c" * 32, "status": "COMPLETA", "stage": "arrancar", "reference": "VAL-1",
+                  "context": {"zipHash": A07.zip_hash, "window": {"reference": "VAL-1"},
+                              "original": {"mode": "Proceso", "manifestVersion": "0.8.1", "manifestSchema": 24},
+                              "final": {"health": "UP", "dbSchema": 26, "journal": "COMPLETE"}}}
+    window.events = [{"timestamp": "2026-12-01T20:43:00Z", "kind": "CONFORME", "detail": "Postcondiciones verificadas."}]
+    window.render()
+    return window
+
+
+def test_completed_run_offers_a_new_update_without_touching_the_journal(monkeypatch, tmp_path):
+    # Regresión 1.0.5: tras una ejecución COMPLETA la interfaz quedaba sin ninguna acción visible.
+    from siger_updater.contracts import A07
+    application = QApplication.instance() or QApplication([])
+    window = _completed_window(monkeypatch, tmp_path)
+    launched = []
+    monkeypatch.setattr(window, "spawn_worker", lambda *args: launched.append(args))
+    assert window.heading.text() == "Actualización verificada" and not window.drop.isVisibleTo(window)
+    assert window.primary.isVisibleTo(window) and window.primary.isEnabled()
+    assert window.primary.text() == "Nueva actualización"
+    previous = dict(window.job)
+    window.advance()
+    assert launched == [] and window.job == previous and window.renewed == "c" * 32
+    assert window.heading.text() == "Preparar actualización" and window.drop.isVisibleTo(window)
+    assert window.drop.pick.isEnabled() and window.v_inst.text() == "Por verificar"
+    assert window.primary.text() == "Inspeccionar paquete e instancia" and not window.primary.isEnabled()
+    assert not window.evidence.isEnabled() and "se conservan" in window.observation
+    assert "se conservan" in window.checkline.text() and "Bloqueada" not in window.checkline.text()
+    window.source, window.release = tmp_path / A07.zip_name, A07
+    window.render()
+    assert window.primary.isEnabled() and window.v_next.text() == "0.9.1"
+    window.advance()
+    assert launched == [("preparar", [])]
+    window.job = {"id": "d" * 32, "status": "INSPECCIONADA", "stage": "preparar", "reference": "PENDIENTE",
+                  "context": {"release": __import__("dataclasses").asdict(A07), "aclReview": {"entries": []}}}
+    window.render()
+    assert not window.renewing() and window.primary.text() == "Verificar precondiciones"
+    monkeypatch.setattr(window, "owner", False)
+    window.close()
+    assert application is not None
+
+
+@pytest.mark.parametrize("profile_name, expected", [("VALIDATION", "Instancia de validación"),
+                                                    ("PRODUCTION", "Instancia de producción")])
+def test_footer_names_the_environment_instead_of_a_production_block(monkeypatch, tmp_path, profile_name, expected):
+    # Regresión 1.0.5: «Producción bloqueada» seguía visible aunque el binario opera ambos perfiles.
+    from siger_updater import contracts
+    application = QApplication.instance() or QApplication([])
+    window = _completed_window(monkeypatch, tmp_path, getattr(contracts, profile_name))
+    texts = [item.text() for item in window.findChildren(ui.QLabel)]
+    assert expected in texts and "Producción bloqueada" not in texts
+    monkeypatch.setattr(window, "owner", False)
+    window.close()
+    assert application is not None

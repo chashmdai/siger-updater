@@ -162,3 +162,39 @@ def test_inspection_restarts_after_block_before_stop(tmp_path, monkeypatch):
     assert second["id"] != first["id"] and second["status"] == "INSPECCIONADA"
     assert f"Releva la ejecución {first['id']}" in events[0]["detail"]
     assert (custody / first["id"]).is_dir() and (custody / second["id"]).is_dir()
+
+
+def test_new_update_after_complete_creates_a_new_run(tmp_path, monkeypatch):
+    sid, _, _ = current_identity()
+    custody = tmp_path / "custodia"
+    create_private(custody, sid)
+    for name, value in (("WORK_ROOT", custody), ("root_access", lambda _sid: custody),
+                        ("facts_for_operator", lambda: (VALIDATION, sid, "owner", True)),
+                        ("account_sid", lambda _: sid), ("assert_loaded_profile", lambda _: None),
+                        ("validation_address", lambda: {VALIDATION.address}),
+                        ("instance_lock", lambda _: nullcontext(False)), ("installation_root", lambda: tmp_path),
+                        ("verify_installation", lambda _: "distribution")):
+        monkeypatch.setattr(operations, name, value)
+
+    class Done:
+        def __init__(self, *args):
+            pass
+
+        def run(self, context, source):
+            context["aclReview"] = {"fingerprint": "f" * 64, "entries": []}
+
+    monkeypatch.setattr(operations, "Operation", Done)
+    operations.execute("preparar", source=tmp_path / ZIP_NAME)
+    first, _ = snapshot(custody / operations.DATABASE)
+    from siger_updater.journal import Journal
+    ledger = Journal(custody / operations.DATABASE)
+    with __import__("sqlite3").connect(ledger.path) as db:
+        db.execute("UPDATE jobs SET status='COMPLETA' WHERE id=?", (first["id"],))
+    _, kept = snapshot(custody / operations.DATABASE)
+    operations.execute("preparar", source=tmp_path / ZIP_NAME)
+    second, _ = snapshot(custody / operations.DATABASE)
+    assert second["id"] != first["id"] and second["status"] == "INSPECCIONADA"
+    with __import__("sqlite3").connect(ledger.path) as db:
+        old_status = db.execute("SELECT status FROM jobs WHERE id=?", (first["id"],)).fetchone()[0]
+        old_events = db.execute("SELECT COUNT(*) FROM events WHERE job=?", (first["id"],)).fetchone()[0]
+    assert old_status == "COMPLETA" and old_events == len(kept) and (custody / first["id"]).is_dir()

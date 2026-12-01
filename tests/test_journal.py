@@ -121,3 +121,16 @@ def test_block_after_boundary_is_not_restartable(journal):
     journal.block(JOB, "Fallo la migracion.")
     job, _ = snapshot(journal.path)
     assert job["status"] == "BLOQUEADA_TRAS_LIMITE" and not restartable(job)
+
+
+def test_new_run_after_complete_preserves_previous_run(journal):
+    finish_before(journal, None)
+    before = [dict(event) for event in snapshot(journal.path)[1]]
+    journal.create("b" * 32, "PENDIENTE", "propietario", "SID", "boot-1", {}, worker=(7, "t", 2))
+    current, _ = snapshot(journal.path)
+    assert current["id"] == "b" * 32
+    with closing(sqlite3.connect(journal.path)) as db:
+        db.row_factory = sqlite3.Row
+        old = db.execute("SELECT status FROM jobs WHERE id=?", (JOB,)).fetchone()["status"]
+        events = [dict(row) for row in db.execute("SELECT * FROM events WHERE job=? ORDER BY sequence", (JOB,))]
+    assert old == "COMPLETA" and events == before
