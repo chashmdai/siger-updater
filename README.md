@@ -64,12 +64,13 @@ Estos indicadores enlazan a evidencia fechada; **no son sellos de certificación
 | :--- | :--- |
 | Paquete y distribución | **Acreditado.** Huella de la entrega, manifiesto de la distribución, ACL de la copia protegida y supervisor congelado conformes. |
 | Actualización en validación | **Acreditada con 1.0.4.** 0.8.1 / 24 → 0.9.1 / 26 con la cuenta propietaria, observaciones de ACL aceptadas, respaldo, ensayo con 195 documentos, HTTPS UP y diario COMPLETE. |
+| Versión 1.0.6 en validación | **Acreditada por el operador.** Autenticación con la cuenta propietaria, DPAPI 1/1, «Nueva actualización» tras una ejecución completa y etiqueta de entorno conformes. |
 | Compatibilidad de producción | **Acreditada con evidencia de solo lectura.** Equipo, cuenta, DPAPI 5/5, servicios, MySQL 8.4.13, scripts idénticos a A07 e integraciones privadas. |
 | ACL del motor en producción | **Pendiente de TI.** Usuarios hereda la creación de archivos y carpetas en D:\Herramientas\mysql-8.4. El actualizador bloquea hasta su corrección. |
 | Observaciones de ACL | **Pendiente de revisión.** El supervisor detecta permisos amplios en la instancia y en el motor, y exige su aceptación expresa en validación. La regularización corresponde a TI. |
 | Modalidad de servicios registrados | **Acreditada en laboratorio.** Servicios oficiales con cuenta propietaria sin privilegios; falta la primera ejecución en producción. |
 | Cortes de sesión reales | **Pendiente.** RDP, cierre de sesión y reinicio tienen cobertura automatizada; falta su observación en un Windows de laboratorio. |
-| Producción | **Sin ejecución.** Producción ya está en 0.9.1: la primera ejecución requiere una entrega posterior registrada, la corrección de ACL y un GO separado. |
+| Producción | **Sin ejecución.** Aprovisionamiento y corrección de ACL preparados y ensayados. Producción ya está en 0.9.1: la primera actualización requiere una entrega posterior registrada y un GO separado. |
 
 ## Qué hace el actualizador
 
@@ -289,7 +290,7 @@ Ante un bloqueo, conservar la custodia, el diario oficial y los logs. El actuali
 | Lectura | Referencia |
 | :--- | :--- |
 | Manual de operación | [Preparar, ejecutar y atender bloqueos](docs/MANUAL.md) |
-| Corrección de ACL en producción | [Procedimiento del motor MySQL](docs/PROCEDIMIENTO-ACL-MYSQL.md) |
+| Producción | [Aprovisionamiento de 1.0.6](docs/APROVISIONAMIENTO-PRODUCCION.md) · [corrección de ACL del motor MySQL](docs/PROCEDIMIENTO-ACL-MYSQL.md) |
 | Arquitectura y decisiones | [Autoridades, identidad, autorización, estados, confinamiento y empaquetado](docs/DECISIONES.md) |
 | Pruebas reproducibles | [Suite, supervisor congelado, ensayo aislado y pendientes de aceptación](docs/PRUEBAS.md) |
 | Diseño visual | [Lenguaje visual de SIGER aplicado al escritorio](docs/DISENO.md) |
