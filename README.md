@@ -289,6 +289,7 @@ Ante un bloqueo, conservar la custodia, el diario oficial y los logs. El actuali
 | Lectura | Referencia |
 | :--- | :--- |
 | Manual de operación | [Preparar, ejecutar y atender bloqueos](docs/MANUAL.md) |
+| Corrección de ACL en producción | [Procedimiento del motor MySQL](docs/PROCEDIMIENTO-ACL-MYSQL.md) |
 | Arquitectura y decisiones | [Autoridades, identidad, autorización, estados, confinamiento y empaquetado](docs/DECISIONES.md) |
 | Pruebas reproducibles | [Suite, supervisor congelado, ensayo aislado y pendientes de aceptación](docs/PRUEBAS.md) |
 | Diseño visual | [Lenguaje visual de SIGER aplicado al escritorio](docs/DISENO.md) |

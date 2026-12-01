@@ -43,3 +43,9 @@
 - ACL. Las reglas de assert_acl aplicadas al inventario E aceptan toda la instancia. Sólo D:\Herramientas\mysql-8.4, bin y doce subcarpetas heredan para Usuarios la creación de archivos y carpetas (0x2 y 0x4), lo que permite colocar una DLL junto a mysqld.exe. Producción no acepta observaciones: TI debe retirar esa concesión antes de la primera ejecución.
 - Cambios: perfil de producción habilitado con su evidencia; propósito, rama de MySQL y mutex por perfil (validación conserva el nombre del mutex); aceptación de ACL sólo en validación; registro Release y catálogo protegido de entregas con registro desde la interfaz mediante UAC; textos de versión y entorno tomados de la entrega y del perfil.
 - Laboratorio de servicios .lab\servicios-bfbe07ec. Cuenta local temporal sin privilegios, instancia inicializada con ella e Install-Service.ps1 oficial. La cadena Probe, Stop, Backup, Restore-Check, Update, Start y sonda final recorrió el adaptador real con esa cuenta, y los contratos del actualizador la validaron en modalidad de servicios. Se reprodujo la ocultación WMI de producción. Se retiraron servicios, derecho, cuenta y credencial.
+
+## 2026-12-01 · Instalación de 1.0.5 en validación y procedimiento de ACL de producción
+
+- GO para retirar de D:\SIGER-Updater-Datos la concesión a la cuenta administrativa compartida. Se respaldaron las ACL de 1.762 elementos y el inventario de 1.545 archivos. Se retiró solo esa concesión. Las evidencias quedaron idénticas y la custodia volvió a cumplir las reglas del actualizador.
+- Copia protegida 1.0.5 instalada y verificada. La detección de solo lectura reconoce el perfil, la cuenta, el catálogo (solo A07) y la instancia 0.9.1 / 26, y rechaza repetir A07.
+- Procedimiento y guion de corrección de la ACL de MySQL en producción, ensayados en réplicas, incluida la vuelta atrás. Alcance funcional congelado en 1.0.5.

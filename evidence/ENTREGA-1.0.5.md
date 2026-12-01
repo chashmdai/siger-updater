@@ -41,18 +41,41 @@ Un único ejecutable para DDN-TEST-SIGER (validación) y DDN-SIGER (producción)
 - Manifiesto SHA-256 669d0f5448a2313829e1c03872044a78d51f17af2f226bca0c8b69af3d2dec3c. 1.055 archivos.
 - Build con supervisor congelado conforme (PID 2148). ZIP extraído: manifiesto, prueba congelada, entorno sin Python (PID 14444), `--version` y `--comprobar-interfaz` conformes. Adaptadores idénticos a los probados.
 
-## Pendientes antes de operar
+## Custodia de validación (GO del 2026-12-01)
 
-1. **Validación, custodia.** `D:\SIGER-Updater-Datos` recibió después de la entrega 1.0.4 una concesión de control total para DEFENSORIANINEZ\nexbyte.proveedor, propagada a 667 elementos (rastro típico de abrir la carpeta con el Explorador y elegir Continuar). Las reglas de 1.0.4 y 1.0.5 rechazan esa custodia y Aprovisionar-Portable.ps1 se detuvo sin instalar la copia 1.0.5. No se modificó. Corrección propuesta, por un administrador:
+Después de la entrega 1.0.4, `D:\SIGER-Updater-Datos` recibió control total para DEFENSORIANINEZ\nexbyte.proveedor: explícito en la raíz y en la carpeta de la ejecución de aceptación 8b90e3fd…, y heredado en otros 665 elementos. Es el rastro típico de abrir la carpeta con el Explorador y elegir Continuar. Las reglas de 1.0.4 y 1.0.5 rechazaban esa custodia y el aprovisionamiento de 1.0.5 se detuvo sin instalar.
 
-        icacls "D:\SIGER-Updater-Datos" /remove:g "DEFENSORIANINEZ\nexbyte.proveedor" /T /C
+- Respaldo previo en `.lab\custodia-acl-20261201-185227`: `icacls /save` de los 1.762 elementos (SHA-256 a17187e963d12b06b81ed13f9fe37f0bd4b12f2b8ed37c3ab1b9c584e6f6e9de), SDDL de la raíz e inventario de 1.545 archivos con tamaño y SHA-256.
+- Corrección acotada: `icacls D:\SIGER-Updater-Datos /remove:g *S-1-5-21-4157705831-2083893209-2917438436-2793 /T /C`. 1.762 elementos procesados, sin errores; quedan cero concesiones a esa cuenta. La raíz vuelve a SYSTEM, Administradores y svc-siger-validacion.
+- Evidencias intactas: 1.545 archivos antes y después, sin diferencias de tamaño ni SHA-256 y sin archivos nuevos. Se excluyó del cotejo `hsperfdata_svc-siger-validacion\38996`, el archivo de rendimiento que la JVM de SIGER mantiene abierto mientras corre. El diario sigue legible: tres ejecuciones; la última, 8b90e3fd…, COMPLETA con 111 eventos. La custodia cumple las reglas del actualizador.
+- Observación sin cambio: la JVM de SIGER crea `temp\hsperfdata_svc-siger-validacion` con lectura para Todos dentro de la carpeta temporal de la ejecución. Contiene contadores de rendimiento, no credenciales, y queda fuera del GO.
 
-2. **Producción, motor MySQL.** Corrección propuesta para TI, probada en una réplica con la regla estricta del actualizador. Conserva lectura y ejecución para Usuarios:
+## Instalación en validación
 
-        icacls "D:\Herramientas\mysql-8.4" /inheritance:d
-        icacls "D:\Herramientas\mysql-8.4" /remove:g "*S-1-5-32-545"
-        icacls "D:\Herramientas\mysql-8.4" /grant "*S-1-5-32-545:(OI)(CI)RX"
+- `D:\Operaciones-SIGER\Updater-1.0.5\SIGER Updater.exe`: 1.055 archivos conformes con el manifiesto 669d0f54…ec3c. ACL y huellas acreditadas por `verify_installation`.
+- Supervisor congelado desde la copia protegida: conforme, solicitud 07c87f32b1b845288f8e2ad660a17fe1, PID 13888. `--version` y `--comprobar-interfaz` conformes.
+- No cambiaron el descriptor de validación, C:\sigera, los procesos java y mysqld, la ACL de la custodia ni el diario.
 
-3. **Producción, entrega.** Registrar una entrega posterior a 0.9.1 con su SHA-256 oficial y obtener el GO de la ventana.
+## Detección de la instancia actual (solo lectura, mismo código del paquete)
 
-Producción no fue modificada ni contactada. SIGER 0.9.1 no se reinstaló. Sin push.
+| Comprobación | Resultado |
+|---|---|
+| Perfil del equipo | Validación, habilitado, acepta observaciones de ACL. Dirección presente y mutex sin cambios respecto de 1.0.4 |
+| Cuenta propietaria | DDN-TEST-SIGER\svc-siger-validacion, igual al ownerSid del descriptor |
+| Catálogo | Aún no existe. Entregas acreditadas: A07 0.9.1/26. `D:\Operaciones-SIGER` cumple las ACL para alojarlo |
+| Instancia | INSTITUCIONAL / VALIDACION, 0.9.1 / esquema 26, JAR de A07, diario oficial COMPLETE, scripts idénticos a A07, 178 binarios inventariados, 17 observaciones de ACL agrupadas |
+| A07 | Rechazada: «La entrega A07 (0.9.1) no es posterior a la instalada (0.9.1).» |
+
+La autenticación con runas y DPAPI requiere la contraseña de la cuenta propietaria y queda para la prueba del operador.
+
+## Producción: procedimiento de ACL del motor
+
+Procedimiento en `docs\PROCEDIMIENTO-ACL-MYSQL.md` y guion `scripts\Corregir-ACL-MySQL.ps1` (SHA-256 0e04c3e5cca3e723af594b7d96ec13f4865215f84f803f1af3a6fb3e23a3263b). Comprobación previa, respaldo `icacls /save` con inventario, modificación acotada a la carpeta del motor, verificación posterior y vuelta atrás. Se ensayó en réplicas con el patrón de producción; queda para que el responsable lo ejecute en DDN-SIGER.
+
+## Pendientes
+
+1. Prueba del operador en validación con 1.0.5: autenticación, DPAPI y vista de la instancia. Inspeccionar con A07 crearía una ejecución que la verificación bloquearía por versión; no es necesario.
+2. Producción: ejecutar el procedimiento de ACL, registrar una entrega posterior a 0.9.1 con su SHA-256 oficial y obtener el GO de la ventana.
+3. Laboratorio: la carpeta de perfil `C:\Users\siger-lab-svc` se elimina tras el próximo reinicio, cuando Windows libere su hive.
+
+El alcance funcional queda congelado en 1.0.5. Producción no fue modificada ni contactada. SIGER no se reinstaló ni se repitió A07. Sin push.
