@@ -1,0 +1,10 @@
+.tools/
+.venv/
+.lab/
+.pytest_cache/
+__pycache__/
+*.pyc
+build/
+dist/
+evidence/local/
+*.sqlite*

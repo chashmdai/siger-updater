@@ -1,0 +1,10 @@
+[project]
+name = "siger-updater"
+version = "1.0.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["PySide6-Essentials==6.10.2", "pywin32==311"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-p no:cacheprovider"
