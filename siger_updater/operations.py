@@ -15,10 +15,10 @@ from dataclasses import asdict
 from .approval import AclReview, require_acl_ack, require_window, window_record
 from .catalog import find, known_jars, require_upgrade, resolve, trusted
 from .contracts import (
-    MYSQL_HOME, Blocked, check_backup, check_journal, check_originals, check_restore, check_status,
+    IDENTITY_SCRIPT, MYSQL_HOME, Blocked, check_backup, check_journal, check_originals, check_restore, check_status,
     identity_result, require, same_path,
 )
-from .files import digest, local_path, read_json, stage_zip, verify_release, within
+from .files import SUMS, digest, local_path, read_json, read_sums, stage_zip, verify_release, within
 from .journal import FLOW, Journal, interruption, restartable, snapshot
 from .powershell import Adapter, DATA
 from .runtime import (
@@ -86,7 +86,48 @@ def _verified_context(facts):
     ) if key in facts}
 
 
-def _instance_descriptor(root, sid, released, review, profile, known):
+def active_release(root, descriptor, known, writer, report):
+    """Entrega activa de la instancia (D1-D2): la carpeta del JAR activo y su SHA256SUMS.txt.
+
+    El inventario queda anclado por dos líneas: la del JAR, que debe ser la huella acreditada del JAR activo, y la de
+    manifest.json, que debe coincidir con el archivo. Lo instalado se acredita contra este inventario, nunca contra la
+    candidata, que se acredita contra su registro en el catálogo.
+    """
+    active = within(Path(descriptor["activeJar"]), root / "releases")
+    require(active.parent.name.casefold() == "app" and active.name.casefold() == "siger-a.jar",
+            "La ubicación del JAR activo no corresponde a un release de SIGER.")
+    folder = active.parent.parent
+    assert_acl(active, writer, ancestors=True, report=report)
+    manifest = assert_acl(folder / "manifest.json", writer, ancestors=True, report=report)
+    jar_hash = str(descriptor.get("jarSha256", "")).lower()
+    require(jar_hash in known and digest(active) == jar_hash, "El SHA-256 del JAR activo no está acreditado.")
+    sums = folder / SUMS
+    require(sums.is_file(), f"La entrega activa {folder.name} no trae SHA256SUMS.txt.")
+    assert_acl(sums, writer, ancestors=True, report=report)
+    inventory = read_sums(sums)
+    require(inventory.get("app/siger-a.jar") == jar_hash,
+            f"SHA256SUMS.txt de la entrega activa {folder.name} no acredita el JAR activo.")
+    require(inventory.get("manifest.json") == digest(manifest),
+            f"SHA256SUMS.txt de la entrega activa {folder.name} no acredita su manifest.json.")
+    return folder, inventory
+
+
+def installed_scripts(root, inventory, writer, report):
+    """Scripts instalados frente al inventario de la entrega activa (D2). Devuelve los sobrantes: [nombre, SHA-256]."""
+    official = assert_acl(root / "scripts", writer, ancestors=True, report=report)
+    installed = {}
+    for path in official.rglob("*"):
+        assert_acl(path, writer, report=report)
+        if path.is_file():
+            installed[path.relative_to(root).as_posix()] = digest(path)
+    for key, value in sorted(inventory.items()):
+        if key.startswith("scripts/"):
+            require(key in installed, f"Falta {key}, que pertenece a la entrega activa.")
+            require(installed[key] == value, f"{key} instalado difiere de la entrega activa.")
+    return [[key, value] for key, value in sorted(installed.items()) if key not in inventory]
+
+
+def _instance_descriptor(root, sid, review, profile, known):
     writer = OPERATING_SYSTEM | {sid}
     instance = review.report("Instancia SIGER")
     assert_acl(root, writer, ancestors=True, report=instance)
@@ -110,13 +151,7 @@ def _instance_descriptor(root, sid, released, review, profile, known):
     require(len(set(ports)) == 2 and all(type(port) is int and 1024 <= port <= 65535 for port in ports),
             "Puertos locales no válidos.")
     release_root = root / "releases"
-    active = within(Path(descriptor["activeJar"]), release_root)
-    require(active.parent.name.casefold() == "app" and active.name.casefold() == "siger-a.jar",
-            "La ubicación del JAR activo no corresponde a un release de SIGER.")
-    assert_acl(active, writer, ancestors=True, report=instance)
-    assert_acl(active.parent.parent / "manifest.json", writer, ancestors=True, report=instance)
-    require(descriptor.get("jarSha256", "").lower() in known
-            and digest(active) == descriptor["jarSha256"].lower(), "El SHA-256 del JAR activo no está acreditado.")
+    _, inventory = active_release(root, descriptor, known, writer, instance)
     executables = {}
     for key, scope, binaries in (("javaHome", "Java", ("java.exe",)),
                                  ("mysqlHome", "MySQL", ("mysqld.exe", "mysql.exe", "mysqldump.exe"))):
@@ -139,31 +174,31 @@ def _instance_descriptor(root, sid, released, review, profile, known):
                 for binary in location.rglob("*"):
                     if binary.is_file() and (binary.suffix.lower() == ".dll" or binary.name == "modules"):
                         executables[str(binary)] = digest(local_path(binary))
-    official = assert_acl(root / "scripts", writer, ancestors=True, report=instance)
-    actual_scripts = set()
-    for path in official.rglob("*"):
-        assert_acl(path, writer, report=instance)
-        if path.is_file():
-            key = path.relative_to(root).as_posix()
-            require(key in released and digest(path) == released[key], "Un script instalado difiere de la entrega.")
-            actual_scripts.add(key)
-    require(actual_scripts == {key for key in released if key.startswith("scripts/")},
-            "El conjunto de scripts instalados difiere del release verificado.")
     if (root / "config/service.json").exists():
         assert_acl(root / "service/SigerService.exe", writer, ancestors=True, report=instance)
-    return descriptor, executables
+    return descriptor, executables, inventory
 
 
-def probe_identity(adapter, sid, actor, accepted):
+def identity_reference(root, sid, profile, releases):
+    """Huella de la sonda instalada según el inventario de la entrega activa (D3), fuera de una ejecución."""
+    review = AclReview(profile)  # Sin aceptación: la consulta no cambia nada y las ACL se revisan al preparar.
+    descriptor = read_json(local_path(root / "config/instance.json"))
+    _, inventory = active_release(root, descriptor, known_jars(releases), OPERATING_SYSTEM | {sid},
+                                  review.report("Instancia SIGER"))
+    return inventory.get(IDENTITY_SCRIPT)
+
+
+def probe_identity(adapter, sid, actor, expected):
+    """Ejecuta la sonda instalada, acreditada contra el inventario de la entrega activa (D3)."""
     root = adapter.root
     av = root / "config/antivirus.json"
     if av.exists():
         require(read_json(local_path(av)).get("engine") != "DEFENDER",
                 "La sonda de Defender requiere un temporal en la instancia. La comprobación de consulta se detuvo.")
-    installed = local_path(root / "scripts/Test-ServiceIdentity.ps1")
+    require(isinstance(expected, str), "La entrega activa no trae la sonda de identidad.")
+    installed = local_path(root / IDENTITY_SCRIPT)
     source = installed.read_bytes()
-    expected = hashlib.sha256(source).hexdigest()
-    require(expected in accepted, "La sonda oficial de identidad difiere de las entregas acreditadas.")
+    require(hashlib.sha256(source).hexdigest() == expected, "La sonda de identidad instalada difiere de la entrega activa.")
     script = local_path(adapter.temp / "Test-ServiceIdentity.ps1", exists=False)
     if not script.exists():
         with script.open("xb") as stream:
@@ -275,27 +310,35 @@ class Operation:
         release = resolve(context.get("release"), releases)
         if self.stage == "preparar":
             self.prepare(source, context, release)
-        staged, expected = verify_release(self.folder, release)
-        descriptor, executables = _instance_descriptor(self.root, self.sid, expected, self.review, self.profile,
-                                                       known_jars(releases))
+        staged, _ = verify_release(self.folder, release)
+        descriptor, executables, active = _instance_descriptor(self.root, self.sid, self.review, self.profile,
+                                                               known_jars(releases))
+        extras = installed_scripts(self.root, active, self.writers, self.review.report("Instancia SIGER"))
         acl = self.review.document()
         official = staged / "scripts"
         root = self.root
         descriptor_hash = digest(root / "config/instance.json")
         if self.stage == "preparar":
-            context.update(descriptorHash=descriptor_hash, profile=self.profile.label, aclReview=acl, executables=executables)
+            context.update(descriptorHash=descriptor_hash, profile=self.profile.label, aclReview=acl, executables=executables,
+                           scriptSobrantes=extras)
+            self._extras(extras, "la entrega activa")
             if acl["entries"]:
                 self.log("ACL_OBSERVADAS", f"{len(acl['entries'])} concesiones agrupadas. Huella {acl['fingerprint']}.")
             return context
         require(acl["fingerprint"] == context["aclReview"]["fingerprint"], "Las observaciones de ACL cambiaron desde la preparación.")
         require(executables == context["executables"], "Cambió un ejecutable acreditado desde la preparación.")
+        if self.stage != "arrancar":
+            require(extras == context["scriptSobrantes"], "Cambiaron los scripts instalados fuera de la entrega activa.")
+        else:
+            context["scriptSobrantesPromocion"] = extras
+            self._extras(extras, "la entrega promovida")
         require_acl_ack(context)
         if self.stage != "arrancar":
             require(context["descriptorHash"] == descriptor_hash, "Cambió el descriptor activo entre las etapas.")
         self.adapter.invoke(DATA / "Verify-Targets.ps1", "-JavaHome", descriptor["javaHome"],
                             "-MySqlHome", descriptor["mysqlHome"])
         if self.stage == "verificar":
-            total = probe_identity(self.adapter, self.sid, self.actor, {release.identity_hash})
+            total = probe_identity(self.adapter, self.sid, self.actor, active.get(IDENTITY_SCRIPT))
             self.log("IDENTIDAD", f"{total} de {total} archivos CLIXML verificados por la sonda oficial.")
         status = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile)
         if self.stage == "verificar":
@@ -325,6 +368,11 @@ class Operation:
             check_originals(status, running=False)
         self._change(context, staged, official, release)
         return context
+
+    def _extras(self, extras, origin):
+        if extras:
+            self.log("SCRIPTS_SOBRANTES", f"{len(extras)} fuera de {origin}: " +
+                     "; ".join(f"{name} · SHA-256 {value}" for name, value in extras) + ".")
 
     def _change(self, context, staged, official, release):
         root, folder, stage = self.root, self.folder, self.stage
@@ -406,7 +454,8 @@ def execute(stage, *, source=None, job_id=None, confirmation=None, acl_confirmat
         create_private(folder, sid)
         create_private(folder / "temp", sid)
         adapter = Adapter(shell51(), None, Path(profile.root), folder, lambda *_: None)
-        total = probe_identity(adapter, sid, actor, {release.identity_hash for release in trusted()[0]})
+        expected = identity_reference(Path(profile.root), sid, profile, trusted()[0])
+        total = probe_identity(adapter, sid, actor, expected)
         notifier(f"DPAPI acreditada · perfil Windows cargado · {total} de {total} archivos CLIXML descifrados.")
         return
     with instance_lock(sid) as abandoned:

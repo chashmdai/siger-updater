@@ -50,6 +50,8 @@ SID = re.compile(r"S-1-5-21-(?:[0-9]+-){3}[0-9]+")
 VERSION_TEXT = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
 RELEASE_NAME = re.compile(r"SIGER-[0-9]{8}-[0-9]{6}\.zip")
 RECORD = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._/·-]{1,79}")
+# Sonda de identidad de cada entrega (contrato con SIGER).
+IDENTITY_SCRIPT = "scripts/Test-ServiceIdentity.ps1"
 
 
 @dataclass(frozen=True)

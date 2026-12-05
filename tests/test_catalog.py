@@ -180,7 +180,7 @@ def test_status_is_bound_to_the_profile_purpose_and_mysql_branch(profile):
                            None, profile)
 
 
-def test_identity_probe_accepts_only_trusted_release_hashes(tmp_path):
+def test_identity_probe_accepts_only_the_active_release_hash(tmp_path):
     class Probe:
         root = tmp_path / "instancia"
         temp = tmp_path / "temp"
@@ -193,7 +193,7 @@ def test_identity_probe_accepts_only_trusted_release_hashes(tmp_path):
     (Probe.root / "scripts").mkdir(parents=True)
     Probe.temp.mkdir()
     (Probe.root / "scripts" / "Test-ServiceIdentity.ps1").write_bytes(b"sonda")
-    accepted = {hashlib.sha256(b"sonda").hexdigest()}
+    accepted = hashlib.sha256(b"sonda").hexdigest()
     assert operations.probe_identity(Probe(), SID, "EQUIPO\\svc", accepted) == 1
-    with pytest.raises(Blocked, match="entregas acreditadas"):
-        operations.probe_identity(Probe(), SID, "EQUIPO\\svc", {A07.identity_hash})
+    with pytest.raises(Blocked, match="difiere de la entrega activa"):
+        operations.probe_identity(Probe(), SID, "EQUIPO\\svc", A07.identity_hash)
