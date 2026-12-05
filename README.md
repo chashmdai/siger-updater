@@ -5,13 +5,13 @@
 <h1 align="center">SIGER Updater</h1>
 <p align="center"><strong>Defensoría de la Niñez</strong><br />Actualización local, supervisada y verificable de SIGER en Windows</p>
 
-<p align="center"><a href="evidence/ENTREGA-1.0.6.md"><strong>Versión 1.0.6 · aceptada en validación</strong></a><br />Un ejecutable para validación y producción · estado documentado al 01/12/2026</p>
+<p align="center"><a href="docs/CONTRATO-SIGER.md"><strong>Versión 1.0.7 · independiente de la versión de SIGER</strong></a><br />Un ejecutable para validación y producción · acreditación real de 1.0.7 pendiente · estado documentado al 04/12/2026</p>
 
 <p align="center"><a href="#calidad-y-verificación">Calidad</a> · <a href="#estado-del-proyecto">Estado</a> · <a href="#qué-hace-el-actualizador">Capacidades</a> · <a href="#la-aplicación">Capturas</a> · <a href="#arquitectura">Arquitectura</a> · <a href="#seguridad">Seguridad</a> · <a href="#flujo-de-actualización">Flujo</a> · <a href="#compilación-y-pruebas">Compilación</a> · <a href="#operación">Operación</a> · <a href="#documentación">Documentación</a></p>
 
 Una aplicación de escritorio en español para **actualizar una instalación local de SIGER sin improvisar**: verifica la entrega oficial, acredita la identidad propietaria, comprueba la instancia, separa cada etapa crítica en una autorización expresa y conserva una bitácora transaccional de todo lo que ocurrió.
 
-El caso acreditado es **SIGER 0.8.1 / esquema 24 → 0.9.1 / esquema 26** mediante la entrega oficial **A07**. Las entregas posteriores se registran en un catálogo protegido con su SHA-256 y su registro oficial, sin recompilar el actualizador. Las mutaciones las ejecutan exclusivamente los scripts oficiales de SIGER; el actualizador decide cuándo es seguro invocarlos y qué evidencia exigir antes y después. Desarrollo e implementación: **Nexbyte SpA**.
+La actualización real acreditada en validación es **SIGER 0.8.1 / esquema 24 → 0.9.1 / esquema 26** con la entrega oficial **A07** (versión 1.0.4). Desde 1.0.7 el actualizador no depende de la versión de SIGER: lo instalado se acredita contra la entrega activa y la candidata contra su registro, y una entrega que agregue, cambie o elimine scripts, o suba versión y esquema, no exige recompilarlo mientras respete el [contrato con SIGER](docs/CONTRATO-SIGER.md). Las entregas posteriores se registran en un catálogo protegido con su SHA-256 y su registro oficial. Las mutaciones las ejecutan exclusivamente los scripts oficiales de SIGER; el actualizador decide cuándo es seguro invocarlos y qué evidencia exigir antes y después. Desarrollo e implementación: **Nexbyte SpA**.
 
 ## Una actualización que se puede explicar
 
@@ -22,11 +22,12 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 ## Calidad y verificación
 
 <p align="center">
-  <a href="docs/PRUEBAS.md"><img alt="146 pruebas aprobadas" src="https://img.shields.io/badge/Pruebas-146_aprobadas-236176?style=for-the-badge" /></a>
-  <a href="evidence/ENTREGA-1.0.6.md"><img alt="0 fallos en el corte 1.0.6" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
+  <a href="docs/PRUEBAS.md"><img alt="184 pruebas" src="https://img.shields.io/badge/Pruebas-184-236176?style=for-the-badge" /></a>
+  <a href="docs/PRUEBAS.md#contrato-con-siger-107"><img alt="0 fallos en el corte 1.0.7" src="https://img.shields.io/badge/Fallos_del_corte-0-236176?style=for-the-badge" /></a>
 </p>
 <p align="center">
   <a href="tests/test_contracts.py"><img alt="Contratos y autorización: 34" src="https://img.shields.io/badge/Contratos_y_autorizaci%C3%B3n-34-435A64" /></a>
+  <a href="tests/test_contrato_siger.py"><img alt="Contrato con SIGER: 38" src="https://img.shields.io/badge/Contrato_con_SIGER-38-435A64" /></a>
   <a href="tests/test_catalog.py"><img alt="Catálogo y entregas: 16" src="https://img.shields.io/badge/Cat%C3%A1logo_y_entregas-16-435A64" /></a>
   <a href="tests/test_journal.py"><img alt="Diario y supervisor: 43" src="https://img.shields.io/badge/Diario_y_supervisor-43-435A64" /></a>
   <a href="tests/test_files_runtime.py"><img alt="Archivos, ACL y PowerShell: 29" src="https://img.shields.io/badge/Archivos%2C_ACL_y_PowerShell-29-435A64" /></a>
@@ -34,14 +35,15 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
   <a href="tests/test_ui_flow.py"><img alt="Interfaz: 13" src="https://img.shields.io/badge/Interfaz-13-435A64" /></a>
 </p>
 
-**Resultados documentados al 01/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 146 casos aprobados, uno de ellos ejecutado sobre el binario aprovisionado. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
+**Resultados documentados al 04/12/2026** en Windows Server 2022, con Python 3.13 y pywin32 reales: 184 casos, 183 aprobados desde el código fuente y uno que se ejecuta sobre el binario construido. Las pruebas usan permisos, procesos, mutex y diarios de Windows en carpetas temporales; no son una medida de cobertura ni una ejecución CI. [Procedimiento y alcance](docs/PRUEBAS.md).
 
 | Verificación | Resultado acreditado |
 | :--- | :--- |
-| Ensayo Windows/MySQL aislado | 0.8.1 / 24 → 0.9.1 / 26 con MySQL 8.4.13 y scripts oficiales. Restauración conforme, HTTPS UP, diario oficial COMPLETE, 0 errores de Flyway. Datos sintéticos en un laboratorio propio. |
-| Aceptación real en validación | 1.0.4 actualizó la instancia de validación de 0.8.1 / 24 a 0.9.1 / 26: respaldo íntegro, 195 documentos verificados en el ensayo, HTTPS UP y diario COMPLETE. |
+| Ensayo Windows/MySQL aislado | 1.0.7: 0.9.1 / 26 → 0.9.2 / 29 con las entregas A07 y B10 reales, MySQL 8.4.13 y scripts de la candidata. Scripts instalados conformes antes (44) y después (46) de la promoción, sin sobrantes; Flyway V27 a V29; restauración conforme, HTTPS UP y diario oficial COMPLETE. Antes, 0.8.1 / 24 → 0.9.1 / 26. Datos sintéticos en un laboratorio propio. |
+| Aceptación real en validación | 1.0.4 actualizó la instancia de validación de 0.8.1 / 24 a 0.9.1 / 26: respaldo íntegro, 195 documentos verificados en el ensayo, HTTPS UP y diario COMPLETE. 1.0.6 bloqueó UV-0.9.2 antes de la parada; 1.0.7 corrige la causa y su acreditación real está pendiente. |
 | Modalidad de servicios | Cadena oficial completa con servicios Windows, cuenta propietaria sin privilegios y la misma ocultación WMI de producción, validada con los contratos del actualizador. |
 | Ejecutable portable | Archivos cotejados contra el manifiesto. El ejecutable inicia su supervisor desacoplado y valida la respuesta en el build, en el ZIP extraído con un entorno sin Python y en la copia protegida. |
+| Regresión de UV-0.9.2 | El bloqueo de 1.0.6 («Un script instalado difiere de la entrega») se reprodujo con entregas sintéticas N → N+1 y quedó cubierto. Las mutaciones que vuelven a comparar con la candidata u omiten la huella de un script hacen fallar sus pruebas. [Contrato con SIGER](docs/CONTRATO-SIGER.md). |
 | Regresión 1.0.2 | El fallo «El supervisor se bloqueó (ModuleNotFoundError)» se reprodujo en un ejecutable real y quedó cubierto por pruebas. [Causa y corrección](evidence/ENTREGA-1.0.3.md). |
 
 ---
@@ -52,7 +54,7 @@ SIGER Updater convierte ese procedimiento en una secuencia guiada. Cada etapa de
 > **Producción compatible, aún sin ejecución.** El mismo ejecutable reconoce el equipo de producción y su cuenta propietaria. En producción no se aceptan observaciones de ACL: la primera inspección exige que TI retire la escritura de Usuarios en el motor MySQL y que exista una entrega posterior a 0.9.1 registrada en el catálogo.
 
 <p>
-  <a href="evidence/ENTREGA-1.0.6.md"><img alt="Versión 1.0.6" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.6-236176" /></a>
+  <a href="docs/CONTRATO-SIGER.md"><img alt="Versión 1.0.7" src="https://img.shields.io/badge/Versi%C3%B3n-1.0.7-236176" /></a>
   <a href="docs/BITACORA.md"><img alt="Validación aceptada" src="https://img.shields.io/badge/Validaci%C3%B3n-Aceptada-236176" /></a>
   <a href="docs/DECISIONES.md#d09--perfiles-y-catálogo-de-entregas"><img alt="Producción compatible, sin ejecución" src="https://img.shields.io/badge/Producci%C3%B3n-Compatible%2C_sin_ejecuci%C3%B3n-946200" /></a>
   <a href="docs/PLAN.md"><img alt="Aceptación real pendiente de GO" src="https://img.shields.io/badge/Aceptaci%C3%B3n-Pendiente_de_GO-946200" /></a>
@@ -64,7 +66,8 @@ Estos indicadores enlazan a evidencia fechada; **no son sellos de certificación
 | :--- | :--- |
 | Paquete y distribución | **Acreditado.** Huella de la entrega, manifiesto de la distribución, ACL de la copia protegida y supervisor congelado conformes. |
 | Actualización en validación | **Acreditada con 1.0.4.** 0.8.1 / 24 → 0.9.1 / 26 con la cuenta propietaria, observaciones de ACL aceptadas, respaldo, ensayo con 195 documentos, HTTPS UP y diario COMPLETE. |
-| Versión 1.0.6 en validación | **Acreditada por el operador.** Autenticación con la cuenta propietaria, DPAPI 1/1, «Nueva actualización» tras una ejecución completa y etiqueta de entorno conformes. |
+| Versión 1.0.6 en validación | **Acreditada por el operador.** Autenticación con la cuenta propietaria, DPAPI 1/1, «Nueva actualización» tras una ejecución completa y etiqueta de entorno conformes. Bloqueó UV-0.9.2 en la inspección, antes de detener SIGER. |
+| Versión 1.0.7 | **Ensayada; acreditación real pendiente.** Suite, mutaciones, ensayo aislado 0.9.1 / 26 → 0.9.2 / 29 y verificación previa contra la instancia real de validación conformes. UV-0.9.2 requiere autorización expresa y la ejecuta la cuenta propietaria. |
 | Compatibilidad de producción | **Acreditada con evidencia de solo lectura.** Equipo, cuenta, DPAPI 5/5, servicios, MySQL 8.4.13, scripts idénticos a A07 e integraciones privadas. |
 | ACL del motor en producción | **Pendiente de TI.** Usuarios hereda la creación de archivos y carpetas en D:\Herramientas\mysql-8.4. El actualizador bloquea hasta su corrección. |
 | Observaciones de ACL | **Pendiente de revisión.** El supervisor detecta permisos amplios en la instancia y en el motor, y exige su aceptación expresa en validación. La regularización corresponde a TI. |
@@ -77,7 +80,7 @@ Estos indicadores enlazan a evidencia fechada; **no son sellos de certificación
 | Para la persona que opera | Para la institución |
 | :--- | :--- |
 | Ventana de identificación compacta; la contraseña se escribe sólo en la consola de Windows. | Identidad propietaria acreditada por SID, perfil cargado, ausencia de privilegios administrativos y DPAPI. |
-| Arrastrar o seleccionar el ZIP oficial, con verificación inmediata de su huella registrada. | Entrega oficial cotejada byte a byte; scripts instalados comparados con el release verificado. |
+| Arrastrar o seleccionar el ZIP oficial, con verificación inmediata de su huella registrada. | Entrega oficial cotejada byte a byte contra su registro; scripts y sonda instalados acreditados contra la entrega activa. |
 | Una etapa visible a la vez, con la acción vigente y la evidencia que la respalda. | Diario transaccional por ejecución, con estados, eventos, PID, sesión y arranque de Windows. |
 | Confirmaciones separadas para detener, migrar y arrancar, con ventana y referencia. | Ventana de operación registrada con referencia, inicio y término UTC vinculados al SID y al paquete. |
 | Revisión legible de permisos por identidad, SID, máscara, alcance y herencia. | Aceptación de ACL ligada a una huella; una concesión nueva detiene el flujo. |
@@ -118,7 +121,7 @@ Capturas de los widgets reales de PySide6 renderizados con el backend de Windows
   <tr>
     <td><sub><strong>Precondiciones conformes.</strong> Versión, motor y permisos acreditados antes de autorizar la parada.</sub></td>
     <td><sub><strong>Consola.</strong> Eventos del diario con hora UTC durante la ejecución.</sub></td>
-    <td><sub><strong>Resultado.</strong> HTTPS UP, esquema 26 y diario oficial COMPLETE, con toda la evidencia reunida.</sub></td>
+    <td><sub><strong>Resultado.</strong> HTTPS UP, esquema acreditado y diario oficial COMPLETE, con toda la evidencia reunida.</sub></td>
   </tr>
 </table>
 
@@ -212,7 +215,7 @@ Azul: componentes del actualizador. Verde: componentes oficiales de SIGER, que e
 - **Distribución verificable.** La copia protegida pertenece a Administradores, con ACL protegida. Al iniciar se cotejan las ACL y el SHA-256 de cada archivo contra el manifiesto.
 - **Autorización por etapa.** Detener, migrar y arrancar requieren confirmaciones distintas. La parada registra una ventana con referencia y término UTC.
 - **Confinamiento.** Rutas canónicas en una sola unidad, sin enlaces ni puntos de reanálisis. Custodia privada por ejecución, temporales de MySQL bajo control y lanzamientos con rutas y argumentos explícitos.
-- **Integridad de la entrega.** Huella del ZIP registrada en el binario o en el catálogo protegido, inventario interno, JAR activo y candidato, scripts instalados y binarios de Java y MySQL con firmante Authenticode.
+- **Integridad de la entrega.** Huella del ZIP registrada en el binario o en el catálogo protegido, inventario interno, JAR activo y candidato, scripts y sonda instalados contra el SHA256SUMS.txt de la entrega activa (anclado a su JAR y su manifiesto) y binarios de Java y MySQL con firmante Authenticode.
 - **Fallar de forma segura.** Ante cualquier discrepancia el flujo se bloquea con la evidencia preservada. Desde la frontera de migración, incluso un lanzamiento indeterminado se trata como una posible modificación del esquema.
 
 Estos mecanismos describen la implementación; **no constituyen una certificación externa**. La revisión independiente está pendiente. [Decisiones y límites de confianza](docs/DECISIONES.md).
@@ -236,12 +239,12 @@ flowchart LR
 | Etapa | Qué acredita | Script oficial |
 | :--- | :--- | :--- |
 | Inspeccionar | Huella de la entrega, release, descriptor de la instancia, rutas y ACL. | — |
-| Verificar | 0.8.1 / 24 en ejecución, motor propio, modalidad, DPAPI y espacio libre. | Sondas de lectura |
+| Verificar | Versión y esquema instalados con JAR acreditado, en ejecución; motor propio, modalidad, DPAPI y espacio libre. | Sondas de lectura |
 | **Detener** | Ventana vigente y sin usuarios; instancia detenida con la misma topología. | `Stop.ps1` |
 | Respaldar | Respaldo coherente en una carpeta nueva y privada, con constancia propia. | `Backup.ps1` |
 | Ensayar | Restauración en un esquema nuevo del MySQL propio y documentos verificados. | `Restore-Check.ps1` |
-| **Actualizar** | Esquema 26 y diario oficial PENDING_START; frontera persistida antes de invocar. | `Update.ps1` |
-| **Arrancar** | HTTPS UP, versión 0.9.1, esquema 26, diario COMPLETE y modalidad original. | `Start.ps1` |
+| **Actualizar** | Esquema de la candidata, migraciones de Flyway exactas y diario oficial PENDING_START; frontera persistida antes de invocar. | `Update.ps1` |
+| **Arrancar** | Scripts conformes con la entrega promovida; HTTPS UP, versión y esquema de la candidata, diario COMPLETE y modalidad original. | `Start.ps1` |
 
 En negrita, las etapas críticas con confirmación expresa. Cada transición queda EN_CURSO antes de lanzar el script. Ante un reinicio, un cierre de sesión o la desaparición del supervisor, la ejecución se bloquea y requiere revisión manual. [Máquina de estados e interrupciones](docs/DECISIONES.md#d04--máquina-de-estados-e-interrupciones).
 
@@ -291,11 +294,12 @@ Ante un bloqueo, conservar la custodia, el diario oficial y los logs. El actuali
 | :--- | :--- |
 | Manual de operación | [Preparar, ejecutar y atender bloqueos](docs/MANUAL.md) |
 | Producción | [Aprovisionamiento de 1.0.6](docs/APROVISIONAMIENTO-PRODUCCION.md) · [corrección de ACL del motor MySQL](docs/PROCEDIMIENTO-ACL-MYSQL.md) |
+| Contrato con SIGER | [Lo que el actualizador exige de cada entrega, con su dueño y archivo:línea](docs/CONTRATO-SIGER.md) |
 | Arquitectura y decisiones | [Autoridades, identidad, autorización, estados, confinamiento y empaquetado](docs/DECISIONES.md) |
 | Pruebas reproducibles | [Suite, supervisor congelado, ensayo aislado y pendientes de aceptación](docs/PRUEBAS.md) |
 | Diseño visual | [Lenguaje visual de SIGER aplicado al escritorio](docs/DISENO.md) |
 | Plan y bitácora | [Hitos](docs/PLAN.md) · [bitácora de implementación](docs/BITACORA.md) |
-| **Entrega vigente** | [SIGER Updater 1.0.6](evidence/ENTREGA-1.0.6.md) |
+| **Entrega vigente** | [SIGER Updater 1.0.6](evidence/ENTREGA-1.0.6.md) · 1.0.7 en acreditación |
 | Entregas anteriores | [1.0.0](evidence/ENTREGA.md) · [1.0.1](evidence/ENTREGA-1.0.1.md) · [1.0.2](evidence/ENTREGA-1.0.2.md) · [1.0.3](evidence/ENTREGA-1.0.3.md) · [1.0.4](evidence/ENTREGA-1.0.4.md) · [1.0.5](evidence/ENTREGA-1.0.5.md) · [inventario de calificación](evidence/INVENTARIO-ACEPTACION.md) |
 
 Las entregas conservan su fecha y alcance. Los ensayos de laboratorio no acreditan por sí mismos una actualización real; la aceptación en validación y la habilitación de producción requieren autorizaciones separadas.

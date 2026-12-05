@@ -8,7 +8,7 @@ param(
 $ErrorActionPreference='Stop'
 $source=(Resolve-Path -LiteralPath $Distribucion).Path
 $ops='D:\Operaciones-SIGER'
-$version='1.0.6'
+$version='1.0.7'
 $target=Join-Path $ops "Updater-$version"
 $data='D:\SIGER-Updater-Datos'
 $sidType=[System.Security.Principal.SecurityIdentifier]
