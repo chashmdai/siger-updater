@@ -162,7 +162,7 @@ class StatusAdapter:
     def __init__(self, **facts):
         self.facts = facts
 
-    def status(self, official, restore_schema):
+    def status(self, official, restore_schema, since):
         return self.facts
 
 
@@ -170,14 +170,14 @@ class StatusAdapter:
 def test_status_is_bound_to_the_profile_purpose_and_mysql_branch(profile):
     facts = dict(ownerSid="S-1", root=profile.root, purpose=profile.purpose, namespace="SIGER-A-2026",
                  mysqlVersion="8.4.13")
-    assert operations._status(StatusAdapter(**facts), None, Path(profile.root), "S-1", None, profile) == facts
+    assert operations._status(StatusAdapter(**facts), None, Path(profile.root), "S-1", None, profile, None) == facts
     other = VALIDATION if profile is PRODUCTION else PRODUCTION
     with pytest.raises(Blocked, match="otra instancia"):
         operations._status(StatusAdapter(**{**facts, "purpose": other.purpose}), None, Path(profile.root), "S-1",
-                           None, profile)
+                           None, profile, None)
     with pytest.raises(Blocked, match="rama 8.4"):
         operations._status(StatusAdapter(**{**facts, "mysqlVersion": "8.0.40"}), None, Path(profile.root), "S-1",
-                           None, profile)
+                           None, profile, None)
 
 
 def test_identity_probe_accepts_only_the_active_release_hash(tmp_path):

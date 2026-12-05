@@ -55,7 +55,8 @@ def status():
 
 
 def check(status, running=True):
-    check_status(status, running=running, version="0.9.1", schema=26, active_hash=JAR_HASH, phase={"COMPLETE"})
+    check_status(status, running=running, version="0.9.1", schema=26, active_hash=JAR_HASH, phase={"COMPLETE"},
+                 since=None)
 
 
 def test_process_and_services(status):

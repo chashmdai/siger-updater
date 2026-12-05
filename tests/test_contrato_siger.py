@@ -409,3 +409,86 @@ def test_release_helpers_have_no_builtin_release_defaults():
         defaults = [parameter.name for parameter in inspect.signature(function).parameters.values()
                     if parameter.default is not inspect.Parameter.empty]
         assert defaults == [], (function.__name__, defaults)
+
+
+# --- Flyway: exactamente las migraciones consecutivas posteriores al esquema de partida. ---
+
+def test_flyway_must_apply_exactly_the_consecutive_versions(lab):
+    source, release, _ = candidate(lab, BASE)  # Mismos scripts: aísla esta comprobación.
+    lab.siger.skip = (28,)
+    with pytest.raises(Blocked, match="Flyway no acredita exactamente V27 a V29"):
+        run_until(lab, source, release, "actualizar")
+
+
+def test_flyway_rejects_migrations_beyond_the_source_before_update(lab):
+    source, release, _ = candidate(lab, BASE)  # Mismos scripts: aísla esta comprobación.
+    job, context = run_until(lab, source, release, "verificar")
+    lab.siger.flyway.append(27)
+    with pytest.raises(Blocked, match="Flyway registra migraciones posteriores al esquema 26"):
+        stage(lab, job, "detener", context)
+
+
+@pytest.mark.parametrize("applied, since, schema, allowed", [
+    (["25", "26"], 24, 26, True),          # A07: equivale al control anterior de V25 y V26.
+    (["27", "28", "29"], 26, 29, True),    # B10.
+    ([], 26, 26, True),
+    (["26"], 24, 26, False),
+    (["25", "26", "27"], 24, 26, False),
+    (["27", "29", "28"], 26, 29, False),
+    (["27", "27.1", "28", "29"], 26, 29, False),
+    ([27, 28, 29], 26, 29, False),
+    (None, 26, 29, False),
+])
+def test_flyway_check(applied, since, schema, allowed):
+    if allowed:
+        contracts.check_flyway(applied, since=since, schema=schema)
+    else:
+        with pytest.raises(Blocked):
+            contracts.check_flyway(applied, since=since, schema=schema)
+
+
+def test_probe_reports_flyway_versions_after_the_source_schema(tmp_path):
+    """Probe.ps1 real con funciones oficiales simuladas: informa las migraciones posteriores, también no enteras."""
+    root = tmp_path / "instancia"
+    (root / "releases/r/app").mkdir(parents=True)
+    (root / "config").mkdir()
+    (root / "releases/r/manifest.json").write_text('{"version":"0.9.2","schema":29,"jarSha256":"ab"}',
+                                                   encoding="ascii")
+    official = tmp_path / "oficial"
+    official.mkdir()
+    (official / "Environment.ps1").write_text(r"""
+function Read-Settings($Root){[pscustomobject]@{root=$Root;ownerSid='S-1-5-21-1-2-3-4';namespace='SIGER-A-2026';
+  activeJar=(Join-Path $Root 'releases\r\app\siger-a.jar');jarSha256='ab';javaHome='x';database='siger_a_prueba'}}
+function Assert-InstanceOwner{}
+function Require-Java25{}
+function Get-InstanceMode{'INSTITUCIONAL'}
+function Get-InstancePurpose{'VALIDACION'}
+function Get-FormularioPullConfig{}
+function Get-GraphMailConfig{}
+function Get-SigerServices{$null}
+function App-Running{$false}
+function Import-Clixml{@{}}
+function MySql-ClientFile{'cliente'}
+function Require-OwnMySql{}
+function Remove-SecretFile{}
+function Invoke-SigerSql($s,$c,$sql,$db){
+  if($sql -eq 'SELECT VERSION()'){return '8.4.13'}
+  if($sql -like '*LIMIT 1'){return '29'}
+  if($sql -like '*success=FALSE*'){return '0'}
+  if($sql -like '*ORDER BY installed_rank'){return @(Get-Content (Join-Path $s.root 'versiones.txt'))}
+  throw 'Consulta no prevista.'
+}
+""", encoding="ascii")
+    (official / "Estado.ps1").write_text(
+        "param([string]$Root)\n[pscustomobject]@{Root=$Root;AppRunning=$false;JarSha256Matches=$true;"
+        "Service='NO_REGISTRADO';Health='NOT_CHECKED'}\n", encoding="ascii")
+    (tmp_path / "temp").mkdir()
+    adapter = powershell.Adapter(operations.shell51(), None, root, tmp_path, lambda *_: None)
+    for versions, since, applied in ((range(1, 30), 26, ["27", "28", "29"]), (range(1, 27), 26, []),
+                                     ([*range(1, 28), "27.1", 28, 29], 26, ["27", "27.1", "28", "29"])):
+        (root / "versiones.txt").write_text("\n".join(str(value) for value in versions), encoding="ascii")
+        facts = adapter.invoke(powershell.DATA / "Probe.ps1", "-Official", official, "-SinceSchema", since,
+                               result="probe")
+        assert facts["flywayApplied"] == applied and facts["dbSchema"] == 29
+    facts = adapter.invoke(powershell.DATA / "Probe.ps1", "-Official", official, result="probe")
+    assert "flywayApplied" not in facts

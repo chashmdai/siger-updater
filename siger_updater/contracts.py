@@ -122,7 +122,19 @@ def identity_result(data, sid, account):
     return total
 
 
-def check_status(data, *, running, version, schema, active_hash, phase):
+def check_flyway(applied, *, since, schema):
+    """Migraciones exitosas posteriores al esquema de partida: exactamente V(since+1) … V(schema), consecutivas."""
+    expected = [str(version) for version in range(since + 1, schema + 1)]
+    require(isinstance(applied, list) and all(isinstance(item, str) for item in applied),
+            "La sonda no informó las migraciones de Flyway posteriores al esquema de partida.")
+    if not expected:
+        require(applied == [], f"Flyway registra migraciones posteriores al esquema {since} antes de la actualización.")
+    require(applied == expected, f"Flyway no acredita exactamente V{since + 1} a V{schema}, consecutivas y en orden, "
+                                 f"después del esquema {since}.")
+
+
+def check_status(data, *, running, version, schema, active_hash, phase, since):
+    """Estado oficial. Con since (esquema de partida de la ejecución) exige además las migraciones exactas."""
     require(data.get("running") is running, "El estado de SIGER no coincide con la etapa.")
     require(data.get("mysqlOwn") is True, "No se acreditó el MySQL propio.")
     require(data.get("jarMatches") is True and data.get("jarHash") == active_hash,
@@ -136,6 +148,8 @@ def check_status(data, *, running, version, schema, active_hash, phase):
     if running:
         require(data.get("health") == "UP" and data.get("healthVersion") == version
                 and data.get("healthSchema") == schema, "Salud, versión o esquema por HTTPS discordantes.")
+    if since is not None:
+        check_flyway(data.get("flywayApplied"), since=since, schema=schema)
     if data.get("mode") == "Servicios":
         require(data.get("appServiceState") == ("Running" if running else "Stopped")
                 and data.get("mysqlServiceState") == "Running", "Estado incoherente de los servicios respectivos.")

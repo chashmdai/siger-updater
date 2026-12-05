@@ -839,7 +839,10 @@ class Window(QMainWindow):
             message = "Revisa y acepta las observaciones de permisos para continuar en validación."
             message_tone = "warn"
         elif complete:
-            message = message or "HTTPS UP · Esquema 26 · Diario oficial COMPLETE"
+            # Cifras acreditadas al arrancar; nunca un esquema fijo de una versión de SIGER.
+            final = context.get("final") or {}
+            schema = final.get("dbSchema", release.schema if release else "—")
+            message = message or f"HTTPS {final.get('health', 'UP')} · Esquema {schema} · Diario oficial COMPLETE"
             message_tone = "ok"
         self.checkline.setText(message)
         style_property(self.notice_frame, "tone", message_tone)

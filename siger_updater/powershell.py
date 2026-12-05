@@ -199,8 +199,11 @@ class Adapter:
             return data[0]
         return None
 
-    def status(self, official, restore_schema=None):
+    def status(self, official, restore_schema=None, since=None):
         options = ["-RestoreSchema", restore_schema] if restore_schema else []
+        if since is not None:
+            require(type(since) is int and since >= 0, "Esquema de partida inválido para la sonda.")
+            options += ["-SinceSchema", since]
         return self.invoke(DATA / "Probe.ps1", "-Official", official, "-ClientRoot", self.private_client(),
                            *options, result="probe")
 

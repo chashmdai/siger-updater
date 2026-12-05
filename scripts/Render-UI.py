@@ -12,7 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QFontDatabase, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QCheckBox
-from siger_updater.contracts import VALIDATION, ZIP_HASH, ZIP_NAME
+from siger_updater.contracts import A07, BASE_JARS, VALIDATION
+
+# Datos de la simulación derivados de la base incorporada: ninguna versión ni esquema de SIGER escritos aquí.
+BASE_VERSION, BASE_SCHEMA = next(iter(BASE_JARS.values()))
 from siger_updater.theme import configure, emblem
 from siger_updater.ui import AclDialog, AuthWindow, Confirm, Window
 
@@ -71,9 +74,9 @@ def screenshots(app, folder):
     }
     job = {
         "id": "a" * 32, "stage": "preparar", "status": "INSPECCIONADA", "reference": "SIMULACION",
-        "context": {"aclReview": review, "zipHash": ZIP_HASH},
+        "context": {"aclReview": review, "zipHash": A07.zip_hash},
     }
-    window.source = Path(r"D:\Operaciones-SIGER\Entregas") / ZIP_NAME
+    window.source = Path(r"D:\Operaciones-SIGER\Entregas") / A07.zip_name
     window.job = deepcopy(job)
     window.render()
     save(window, "05-revision-de-acl")
@@ -82,8 +85,8 @@ def screenshots(app, folder):
     acl.close()
 
     window.job["context"].update(aclAccepted=review["fingerprint"],
-                                 original={"mode": "Proceso", "mysqlVersion": "8.4.13", "manifestVersion": "0.8.1",
-                                           "manifestSchema": 24})
+                                 original={"mode": "Proceso", "mysqlVersion": f"{VALIDATION.mysql}.13",
+                                           "manifestVersion": BASE_VERSION, "manifestSchema": BASE_SCHEMA})
     window.job.update(stage="verificar", status="PREPARADA")
     window.render()
     save(window, "07-lista-para-parada")
@@ -109,7 +112,7 @@ def screenshots(app, folder):
     window.tabs.setCurrentIndex(0)
     window.job.update(stage="arrancar", status="COMPLETA")
     window.job["context"].update(promoted={"journal": "PENDING_START"},
-                                 final={"journal": "COMPLETE", "health": "UP", "dbSchema": 26})
+                                 final={"journal": "COMPLETE", "health": "UP", "dbSchema": A07.schema})
     window.render()
     save(window, "11-resultado")
     window.owner = False

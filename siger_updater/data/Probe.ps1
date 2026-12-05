@@ -5,7 +5,8 @@ param(
     [ValidateSet('Status','Backup')][string]$Operation='Status',
     [string]$BackupDirectory='',
     [string]$ClientRoot,
-    [ValidatePattern('^siger_a_restore_[0-9]{14}_[0-9a-f]{6}$')][string]$RestoreSchema
+    [ValidatePattern('^siger_a_restore_[0-9]{14}_[0-9a-f]{6}$')][string]$RestoreSchema,
+    [ValidateRange(-1,100000)][int]$SinceSchema=-1
 )
 # Adaptador de solo lectura. Las operaciones pertenecen a scripts de SIGER.
 $ErrorActionPreference='Stop'
@@ -79,9 +80,13 @@ if($Operation -eq 'Backup'){
             if($parts.Count -ne 4 -or @($parts | Where-Object { $_ -notmatch '^[0-9]+$' }).Count -gt 0){throw 'Comparacion de originales indeterminada.'}
             $result.originals=@($parts | ForEach-Object { [long]$_ })
         }
-        if([int]$schema -eq 26){
-            $applied=Invoke-SigerSql $s $client "SELECT COUNT(DISTINCT version) FROM flyway_schema_history WHERE version IN ('25','26') AND success=TRUE" $s.database
-            if([string]$applied -ne '2'){throw 'El historial no acredita V25 y V26.'}
+        if($SinceSchema -ge 0){
+            # Migraciones exitosas posteriores al esquema de partida, en orden de instalacion. Las versiones no enteras
+            # se informan tal cual para que el actualizador las rechace (contrato: la siguiente Vn__ entera).
+            $versions=@(Invoke-SigerSql $s $client 'SELECT version FROM flyway_schema_history WHERE success=TRUE AND version IS NOT NULL ORDER BY installed_rank' $s.database)
+            $result.flywayApplied=@($versions | ForEach-Object {([string]$_).Trim()} | Where-Object {
+                $_ -and ($_ -notmatch '^[0-9]{1,9}$' -or [int]$_ -gt $SinceSchema)
+            })
         }
     } finally {Remove-SecretFile $client}
 

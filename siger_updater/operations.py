@@ -227,8 +227,8 @@ def _disk_error(error):
     raise Blocked("No se pudo verificar todo el espacio ocupado por la instancia.") from error
 
 
-def _status(adapter, official, root, sid, restore_schema, profile):
-    status = adapter.status(official, restore_schema)
+def _status(adapter, official, root, sid, restore_schema, profile, since):
+    status = adapter.status(official, restore_schema, since)
     require(status.get("ownerSid") == sid and same_path(status.get("root"), str(root))
             and status.get("purpose") == profile.purpose and status.get("namespace") == "SIGER-A-2026",
             "La sonda oficial respondió por otra instancia.")
@@ -243,14 +243,14 @@ def _same_topology(status, context):
             and status.get("serviceNames") == base.get("serviceNames"), "Cambió la topología durante la ejecución.")
 
 
-def _old_status(status, source, *, running):
+def _old_status(status, source, *, running, since):
     check_status(status, running=running, version=source["version"], schema=source["schema"],
-                 active_hash=source["jarHash"], phase=OLD)
+                 active_hash=source["jarHash"], phase=OLD, since=since)
 
 
-def _target_status(status, release, *, running, phase):
+def _target_status(status, release, source, *, running, phase):
     check_status(status, running=running, version=release.version, schema=release.schema,
-                 active_hash=release.jar_hash, phase={phase})
+                 active_hash=release.jar_hash, phase={phase}, since=source["schema"])
 
 
 def _prior_facts(adapter, official, root, job_dir, writer, context, *, needs_restore):
@@ -340,12 +340,13 @@ class Operation:
         if self.stage == "verificar":
             total = probe_identity(self.adapter, self.sid, self.actor, active.get(IDENTITY_SCRIPT))
             self.log("IDENTIDAD", f"{total} de {total} archivos CLIXML verificados por la sonda oficial.")
-        status = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile)
+        since = context["source"]["schema"] if "source" in context else None
+        status = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile, since)
         if self.stage == "verificar":
             source = {"version": status.get("manifestVersion"), "schema": status.get("manifestSchema"),
                       "jarHash": status.get("jarHash")}
             require_upgrade(release, source["version"], source["schema"], source["jarHash"], releases)
-            _old_status(status, source, running=True)
+            _old_status(status, source, running=True, since=None)
             if status["mode"] == "Servicios":
                 # SCM inicia otro PowerShell, fuera del adaptador de credenciales.
                 assert_acl(root / "tmp", self.writers, private=True)
@@ -357,9 +358,9 @@ class Operation:
 
         _same_topology(status, context)
         if self.stage != "arrancar":
-            _old_status(status, context["source"], running=self.stage == "detener")
+            _old_status(status, context["source"], running=self.stage == "detener", since=since)
         else:
-            _target_status(status, release, running=False, phase="PENDING_START")
+            _target_status(status, release, context["source"], running=False, phase="PENDING_START")
             report = self.review.require_known("Instancia SIGER", context["aclReview"])
             require(context.get("officialJournal") == _check_promotion(root, self.folder, context, status,
                                                                        "PENDING_START", report, release),
@@ -414,22 +415,23 @@ class Operation:
         else:
             raise Blocked("Etapa fuera del catálogo.")
 
-        after = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile)
+        after = _status(self.adapter, official, root, self.sid, context.get("restoreSchema"), self.profile,
+                        context["source"]["schema"])
         _same_topology(after, context)
         if context.get("restoreSchema"):
             context["originals"] = check_originals(after, running=stage == "arrancar")
         if stage == "actualizar":
-            _target_status(after, release, running=False, phase="PENDING_START")
+            _target_status(after, release, context["source"], running=False, phase="PENDING_START")
             context["officialJournal"] = _check_promotion(root, folder, context, after, "PENDING_START", report, release)
             context["promoted"] = _verified_context(after)
             self.log("MIGRACION", f"Esquema {release.schema} acreditado. Candidata seleccionada, pendiente de arranque.")
         elif stage == "arrancar":
-            _target_status(after, release, running=True, phase="COMPLETE")
+            _target_status(after, release, context["source"], running=True, phase="COMPLETE")
             context["officialJournal"] = _check_promotion(root, folder, context, after, "COMPLETE", report, release)
             context["final"] = _verified_context(after)
             self.log("HTTPS", f"Salud UP, SIGER {release.version}, esquema {release.schema}. Diario oficial COMPLETE.")
         else:
-            _old_status(after, context["source"], running=False)
+            _old_status(after, context["source"], running=False, since=context["source"]["schema"])
         require(not any((root / "tmp").glob("client-*.cnf")), "Quedó un temporal de MySQL pendiente de revisión.")
 
 
