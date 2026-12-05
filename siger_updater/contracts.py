@@ -35,6 +35,7 @@ PRODUCTION = Profile(
 PROFILES = (VALIDATION, PRODUCTION)
 MYSQL_HOME = r"D:\Herramientas\mysql-8.4"
 
+# --- Base incorporada: A07 y BASE_JARS. Únicos datos de versión de SIGER fuera del catálogo (prueba guardián). ---
 ZIP_NAME = "SIGER-20261201-091441.zip"
 ZIP_SIZE = 168_638_524
 ZIP_HASH = "97c0b0416898e482ac1f6d946ebb4ba2edefe6687312c6055ea35867adf10bc7"
@@ -45,6 +46,7 @@ SOURCE_JAR_HASH = "6322cc04e2e0bef09480f81700b266ac14cdf715866c02ac28ffa4e864a0a
 TARGET_VERSION = "0.9.1"
 TARGET_SCHEMA = 26
 IDENTITY_HASH = "5b73eb11ec737abb56c7c126df9f6b71be847d8e9087e4083cb9691a395507cd"
+# --- Fin de la base incorporada. ---
 SHA256 = re.compile(r"[0-9A-Fa-f]{64}")
 SID = re.compile(r"S-1-5-21-(?:[0-9]+-){3}[0-9]+")
 VERSION_TEXT = re.compile(r"(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})")
@@ -74,10 +76,11 @@ class Release:
         return self.zip_name.removesuffix(".zip")
 
 
-# Entrega incorporada al binario. Las siguientes se registran en el catálogo protegido.
+# --- Base incorporada: entrega A07 en el binario; las siguientes se registran en el catálogo protegido. ---
 A07 = Release("A07", ZIP_NAME, ZIP_SIZE, ZIP_HASH, 551, JAR_HASH, TARGET_VERSION, TARGET_SCHEMA, IDENTITY_HASH)
 # JAR instalados acreditados que no provienen de una entrega del catálogo.
 BASE_JARS = {SOURCE_JAR_HASH: (SOURCE_VERSION, SOURCE_SCHEMA)}
+# --- Fin de la base incorporada. ---
 
 
 def version_key(text):

@@ -570,3 +570,85 @@ def test_official_journal_in_another_phase_blocks(lab):
     lab.siger.after_update = "PROMOTING"
     with pytest.raises(Blocked, match="Fase inesperada en el diario oficial"):
         run_until(lab, source, release, "actualizar")
+
+
+# --- Prueba guardián: ningún dato de versión de SIGER fuera de A07, BASE_JARS y las pruebas. ---
+
+BASE_NAMES = re.compile(r"\b(A07|JAR_HASH|ZIP_NAME|ZIP_HASH|ZIP_SIZE|TARGET_VERSION|TARGET_SCHEMA|SOURCE_VERSION|"
+                        r"SOURCE_SCHEMA|SOURCE_JAR_HASH|IDENTITY_HASH|BASE_JARS)\b")
+VERSION_LITERAL = re.compile(r"(?<![\d.])\d+\.\d+\.\d+(?![\d.])")
+# Un número de esquema pegado a la palabra («esquema 26», "dbSchema": 26, $schema -eq 26) y listas SQL de versiones.
+SCHEMA_LITERAL = re.compile(r"(?i)(?:esquema|schema)[\"']?\s*(?:[:=]|-(?:eq|ne|ge|gt|le|lt)\b)?\s*['\"]?"
+                            r"([1-9][0-9]{1,3})(?![\d]|\.\d)")
+FLYWAY_LIST = re.compile(r"(?i)\bversion\s+IN\s*\(")
+# Versiones que no son de SIGER: el propio actualizador y su cadena de construcción.
+OTHER_VERSIONS = {VERSION: "SIGER Updater", "7.7.0": "PowerShell portable de la distribución",
+                  "6.10.2": "PySide6 y shiboken6 de Build.ps1", "6.19.0": "PyInstaller de Build.ps1"}
+# Usos legítimos de la base incorporada: el catálogo la antepone a las registradas y Render-UI la usa como ejemplo.
+BASE_USERS = {"siger_updater/catalog.py", "scripts/Render-UI.py"}
+
+
+def code_lines(path):
+    text = path.read_text(encoding="utf-8-sig")
+    text = re.sub(r"(?ms)^# --- Base incorporada.*?^# --- Fin de la base incorporada\. ---$", "", text)
+    if path.suffix == ".py":
+        kept = []
+        for token in tokenize.generate_tokens(io.StringIO(text).readline):
+            if token.type == tokenize.COMMENT:
+                line = token.start[0] - 1
+                kept.append((line, token.start[1], token.end[1]))
+        lines = text.splitlines()
+        for line, start, end in kept:
+            lines[line] = lines[line][:start] + " " * (end - start) + lines[line][end:]
+        return lines
+    text = re.sub(r"(?s)<#.*?#>", lambda match: "\n" * match.group(0).count("\n"), text)
+    return ["" if line.lstrip().startswith("#") else line for line in text.splitlines()]
+
+
+def guarded_files():
+    return sorted([*PROJECT.glob("siger_updater/*.py"), *PROJECT.glob("siger_updater/data/*.ps1"),
+                   *PROJECT.glob("scripts/*.ps1"), *PROJECT.glob("scripts/*.py")])
+
+
+def violations(path):
+    relative = path.relative_to(PROJECT).as_posix()
+    found = []
+    for number, line in enumerate(code_lines(path), 1):
+        for literal in VERSION_LITERAL.findall(line):
+            if literal not in OTHER_VERSIONS:
+                found.append(f"{relative}:{number}: versión {literal}")
+        for literal in SCHEMA_LITERAL.findall(line):
+            found.append(f"{relative}:{number}: esquema {literal}")
+        if FLYWAY_LIST.search(line):
+            found.append(f"{relative}:{number}: versiones de Flyway fijas")
+        if relative not in BASE_USERS and BASE_NAMES.search(line):
+            found.append(f"{relative}:{number}: base {BASE_NAMES.search(line).group(0)}")
+    return found
+
+
+def test_guardian_detects_version_schema_and_base_couplings(tmp_path):
+    sample = PROJECT / ".lab" / "guardian-muestra.py"
+    sample.parent.mkdir(exist_ok=True)
+    try:
+        sample.write_text('MESSAGE = "SIGER 0.9.1 disponible; esquema 26."\n'
+                          'ok = "Esquema {schema}"  # SIGER 0.9.1, en un comentario, no cuenta\n'
+                          "def f(release=A07): return VERSION\n"
+                          "SQL = \"WHERE version IN ('25','26')\"\n"
+                          "CONDITION = '$schema -eq 26'\n"
+                          'facts = {"dbSchema": 29, "documentsVerified": 12, "restoreSchema": "siger_a_restore_1"}\n'
+                          'mysql = "8.4.13"\n', encoding="utf-8")
+        assert violations(sample) == [".lab/guardian-muestra.py:1: versión 0.9.1",
+                                      ".lab/guardian-muestra.py:1: esquema 26",
+                                      ".lab/guardian-muestra.py:3: base A07",
+                                      ".lab/guardian-muestra.py:4: versiones de Flyway fijas",
+                                      ".lab/guardian-muestra.py:5: esquema 26",
+                                      ".lab/guardian-muestra.py:6: esquema 29",
+                                      ".lab/guardian-muestra.py:7: versión 8.4.13"]
+    finally:
+        sample.unlink()
+
+
+def test_guardian_no_siger_version_outside_base_and_tests():
+    paths = guarded_files()
+    assert PROJECT / "siger_updater/contracts.py" in paths and PROJECT / "siger_updater/data/Probe.ps1" in paths
+    assert [item for path in paths for item in violations(path)] == []
