@@ -7,8 +7,8 @@ import zipfile
 
 import pytest
 
-from siger_updater.contracts import Blocked, ZIP_NAME
-from siger_updater.files import ZIP_ROOT, _index, json_object, local_path, stage_zip, verify_release
+from siger_updater.contracts import A07, Blocked, ZIP_NAME
+from siger_updater.files import _index, json_object, local_path, stage_zip, verify_release
 from siger_updater.runtime import (
     OPERATING_SYSTEM, assert_acl, assert_loaded_profile, boot_marker, create_private,
     current_identity, instance_lock, native_handle, process_stamp, session_id,
@@ -28,32 +28,32 @@ def test_json_discards_duplicate_keys():
 def test_malformed_zip_paths(tmp_path, name):
     path = tmp_path / "abnormal.zip"
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(ZIP_ROOT + "/" + name, b"x")
+        archive.writestr(A07.root + "/" + name, b"x")
     with zipfile.ZipFile(path) as archive, pytest.raises(Blocked):
-        _index(archive)
+        _index(archive, A07.root, A07.files)
 
 
 def test_win_case_collision(tmp_path):
     path = tmp_path / "case.zip"
     with zipfile.ZipFile(path, "w") as archive:
-        archive.writestr(ZIP_ROOT + "/Path", b"x")
-        archive.writestr(ZIP_ROOT + "/path", b"x")
+        archive.writestr(A07.root + "/Path", b"x")
+        archive.writestr(A07.root + "/path", b"x")
     with zipfile.ZipFile(path) as archive, pytest.raises(Blocked, match="colisionan"):
-        _index(archive)
+        _index(archive, A07.root, A07.files)
 
 
 def test_zip_real_staging_and_tamper(tmp_path):
     path = Path(r"C:\sigera\release") / ZIP_NAME
     if not path.is_file():
         pytest.skip("No está disponible la fuente A07 del laboratorio.")
-    release, expected = stage_zip(path, tmp_path)
-    actual, checks = verify_release(tmp_path)
+    release, expected = stage_zip(path, tmp_path, A07)
+    actual, checks = verify_release(tmp_path, A07)
     assert len(expected) == 550 and len(checks) == 551
     assert actual == release
     with (release / "manifest.json").open("ab") as stream:
         stream.write(b"\n")
     with pytest.raises(Blocked):
-        verify_release(tmp_path)
+        verify_release(tmp_path, A07)
 
 
 def test_windows_identity_profile_and_process_handles():

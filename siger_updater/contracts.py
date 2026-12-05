@@ -160,8 +160,8 @@ def check_backup(data, root, database, jar_hash):
     require(SHA256.fullmatch(str(data.get("manifestSha256", ""))), "Huella del manifiesto de respaldo inválida.")
 
 
-def check_journal(data, *, phase, backup, previous_hash, previous_jar, candidate_jar,
-                  candidate_hash=JAR_HASH, candidate_version=TARGET_VERSION):
+def check_journal(data, *, phase, backup, previous_hash, previous_jar, candidate_jar, candidate_hash, candidate_version):
+    """Diario oficial de Update.ps1. La candidata llega siempre explícita desde la entrega de la ejecución."""
     expected = (
         data.get("phase") == phase,
         same_path(data.get("backup"), backup),

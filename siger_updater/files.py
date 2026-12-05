@@ -9,10 +9,8 @@ import shutil
 import stat
 import zipfile
 
-from .contracts import A07, IDENTITY_SCRIPT, RELEASE_NAME, SHA256, Blocked, require, version_key
+from .contracts import IDENTITY_SCRIPT, RELEASE_NAME, SHA256, Blocked, require, version_key
 
-ZIP_ROOT = A07.root
-ITEM_LIMIT = A07.files - 1
 FILE_LIMIT = 20_000
 EXPANDED_LIMIT = 350_000_000
 REPARSE = 0x400
@@ -87,7 +85,7 @@ def _local_zip(path):
     return path, info
 
 
-def trusted_zip(path, release=A07):
+def trusted_zip(path, release):
     require(Path(path).name == release.zip_name, f"Selecciona el ZIP oficial de la entrega {release.record}.")
     path, info = _local_zip(path)
     require(info.st_size == release.zip_size and digest(path) == release.zip_hash,
@@ -103,7 +101,7 @@ def _relative(name):
     return "/".join(parts)
 
 
-def _index(archive, root=ZIP_ROOT, files=A07.files):
+def _index(archive, root, files):
     indexed, occupied, directories = {}, set(), set()
     total = 0
     entries = archive.infolist()
@@ -161,7 +159,7 @@ def read_sums(path):
     return parse_sums(data.decode("utf-8-sig"))
 
 
-def _expected(archive, indexed, jar_hash=A07.jar_hash):
+def _expected(archive, indexed, jar_hash):
     name = SUMS
     require(name in indexed and indexed[name].file_size <= SUMS_LIMIT, "Falta el inventario SHA-256 de la entrega.")
     expected = parse_sums(archive.read(indexed[name]).decode("utf-8-sig"))
@@ -200,7 +198,7 @@ def inspect_release(path):
             "identity_hash": expected[IDENTITY_SCRIPT]}
 
 
-def stage_zip(source, folder, release=A07):
+def stage_zip(source, folder, release):
     source = trusted_zip(source, release)
     stored = folder / release.zip_name
     with source.open("rb") as src, stored.open("xb") as dst:
@@ -227,7 +225,7 @@ def stage_zip(source, folder, release=A07):
     return staged, expected
 
 
-def verify_release(job, release=A07):
+def verify_release(job, release):
     source = trusted_zip(job / release.zip_name, release)
     staged = within(job / release.root, job)
     with zipfile.ZipFile(source) as archive:

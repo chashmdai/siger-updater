@@ -16,12 +16,15 @@ from .files import json_object, local_path
 
 DATA = Path(__file__).parent / "data"
 
+# Líneas de consola de los scripts oficiales que se registran. Sólo se guarda la parte reconocida: el resto puede
+# contener rutas o el puerto local. Ningún patrón fija una versión ni un esquema de SIGER (D4).
 MESSAGES = {
     "Stop.ps1": (),
-    "Backup.ps1": ("Respaldo coherente e integridad verificada.",),
-    "Restore-Check.ps1": ("Restauracion comprobada en ",),
-    "Update.ps1": ("Candidata migrada y seleccionada.",),
-    "Start.ps1": ("SIGER 0.9.1 disponible; esquema 26.",),
+    "Backup.ps1": (re.compile(r"Respaldo coherente e integridad verificada\."),),
+    "Restore-Check.ps1": (re.compile(r"Restauracion comprobada en"),),
+    "Update.ps1": (re.compile(r"Candidata migrada y seleccionada\."),),
+    "Start.ps1": (re.compile(r"SIGER (?:0|[1-9][0-9]{0,3})(?:\.(?:0|[1-9][0-9]{0,3})){2} disponible; "
+                             r"esquema [1-9][0-9]{0,4}\."),),
 }
 FACTS = "SIGER_UPDATER_FACTS:"
 ERROR = "SIGER_UPDATER_ERROR:"
@@ -172,9 +175,9 @@ class Adapter:
                             data.append(json_object(candidate))
                     except Exception:
                         invalid = True
-                elif any(line.startswith(value) for value in MESSAGES.get(name, ())):
-                    safe = next(value for value in MESSAGES[name] if line.startswith(value))
-                    self.log("CONSOLA", safe.strip())
+                elif recognized := next((match for pattern in MESSAGES.get(name, ())
+                                         if (match := pattern.match(line))), None):
+                    self.log("CONSOLA", recognized.group(0))
                 elif line and ("No termino en el plazo" in line or "se detiene el proceso" in line):
                     saw_force = True
                 else:

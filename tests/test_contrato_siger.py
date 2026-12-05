@@ -370,3 +370,42 @@ def test_candidate_with_another_identity_probe_does_not_block_before_promotion(l
     assert release.identity_hash != lab.release_n.identity_hash
     run_until(lab, source, release, "verificar")
     assert lab.siger.probes == [BASE[PROBE]]  # Se ejecutó la sonda instalada, no la de la candidata.
+
+
+# --- Mensajes y valores explícitos. ---
+
+def test_start_console_message_of_any_version_is_recorded_without_the_port(tmp_path):
+    lines = ["SIGER 0.9.2 disponible; esquema 29. Abre https://localhost:18443 desde RDP.",
+             "SIGER 12.0.140 disponible; esquema 1300. Abre https://localhost:18443 desde RDP.",
+             "SIGER disponible; esquema 29.", "SIGER 0.9 disponible; esquema 29."]
+    script = tmp_path / "Start.ps1"
+    script.write_text("param([string]$Root)\n" + "".join(f"Write-Host '{line}'\n" for line in lines), encoding="ascii")
+    (tmp_path / "temp").mkdir()
+    events = []
+    adapter = powershell.Adapter(operations.shell51(), None, tmp_path, tmp_path, lambda *event: events.append(event))
+    adapter.invoke(script)
+    assert [detail for kind, detail in events if kind == "CONSOLA"] == [
+        "SIGER 0.9.2 disponible; esquema 29.", "SIGER 12.0.140 disponible; esquema 1300."]
+    assert "18443" not in repr(events)
+    assert any("Líneas fuera del catálogo 2." in detail for kind, detail in events if kind == "SALIDA")
+
+
+def test_check_journal_requires_explicit_candidate():
+    journal = dict(phase="PENDING_START", backup="D:\\r", previousJar="D:\\a", candidateJar="D:\\b",
+                   previousSha256="1" * 64, candidateSha256="2" * 64, candidateVersion="0.9.2")
+    base = dict(phase="PENDING_START", backup="D:\\r", previous_hash="1" * 64, previous_jar="D:\\a",
+                candidate_jar="D:\\b")
+    with pytest.raises(TypeError):
+        contracts.check_journal(journal, **base)
+    contracts.check_journal(journal, **base, candidate_hash="2" * 64, candidate_version="0.9.2")
+    with pytest.raises(Blocked):
+        contracts.check_journal(journal, **base, candidate_hash="2" * 64, candidate_version="0.9.1")
+
+
+def test_release_helpers_have_no_builtin_release_defaults():
+    import inspect
+    for function in (files.trusted_zip, files.stage_zip, files.verify_release, files._index, files._expected,
+                     contracts.check_journal, contracts.check_status):
+        defaults = [parameter.name for parameter in inspect.signature(function).parameters.values()
+                    if parameter.default is not inspect.Parameter.empty]
+        assert defaults == [], (function.__name__, defaults)

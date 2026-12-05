@@ -13,6 +13,7 @@ BACKUP = r"D:\custodia\respaldo"
 ROOT = r"D:\sigervalidacion"
 OLD = ROOT + r"\releases\initial-20261201-010000\app\siger-a.jar"
 NEW = ROOT + r"\releases\update-20261201-010000\app\siger-a.jar"
+CANDIDATE = dict(candidate_hash=JAR_HASH, candidate_version="0.9.1")
 
 
 def test_profiles():
@@ -90,13 +91,13 @@ def test_evidence_chain_uses_exact_backup_and_previous_jar():
     check_backup(backup, ROOT, "siger_a_inst", SOURCE_JAR_HASH)
     check_restore(restore, BACKUP, SOURCE_JAR_HASH)
     check_journal(journal, phase="PENDING_START", backup=BACKUP, previous_hash=SOURCE_JAR_HASH,
-                  previous_jar=OLD, candidate_jar=NEW)
+                  previous_jar=OLD, candidate_jar=NEW, **CANDIDATE)
     for field in journal:
         wrong = deepcopy(journal)
         wrong[field] = "discrepante"
         with pytest.raises(Blocked):
             check_journal(wrong, phase="PENDING_START", backup=BACKUP, previous_hash=SOURCE_JAR_HASH,
-                          previous_jar=OLD, candidate_jar=NEW)
+                          previous_jar=OLD, candidate_jar=NEW, **CANDIDATE)
     with pytest.raises(Blocked):
         check_restore(restore, BACKUP + "-anterior", SOURCE_JAR_HASH)
 
