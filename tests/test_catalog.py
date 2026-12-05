@@ -12,7 +12,7 @@ import win32file
 import win32security as sec
 
 from siger_updater import catalog, operations, runtime
-from siger_updater.contracts import A07, PRODUCTION, SOURCE_JAR_HASH, VALIDATION, Blocked, Release
+from siger_updater.contracts import A07, CONTRACT_SCRIPTS, PRODUCTION, SOURCE_JAR_HASH, VALIDATION, Blocked, Release
 from siger_updater.files import inspect_release, stage_zip, verify_release
 from siger_updater.runtime import OPERATING_SYSTEM, create_private, current_identity
 
@@ -20,9 +20,9 @@ NAME = "SIGER-20270115-120000"
 
 
 def synthetic_release(folder, *, version="0.9.2", schema=27, jar=b"jar 0.9.2", tamper=False):
-    """ZIP con la estructura oficial: raíz con nombre de entrega, SHA256SUMS, manifiesto, JAR y sonda."""
-    files = {"app/siger-a.jar": jar, "scripts/Test-ServiceIdentity.ps1": b"param([string]$Root)\n",
-             "scripts/Stop.ps1": b"param([string]$Root)\n"}
+    """ZIP con la estructura oficial: raíz con nombre de entrega, SHA256SUMS, manifiesto, JAR y scripts del contrato."""
+    files = {"app/siger-a.jar": jar,
+             **{name: f"# {name}\nparam([string]$Root)\n".encode() for name in CONTRACT_SCRIPTS}}
     jar_hash = hashlib.sha256(jar).hexdigest()
     files["manifest.json"] = json.dumps({"version": version, "schema": schema, "automatedTestsExecuted": True,
                                          "jarSha256": jar_hash}).encode()
@@ -60,7 +60,7 @@ def test_inspection_reads_official_facts_without_extracting(tmp_path):
     path, zip_hash = synthetic_release(tmp_path)
     facts = inspect_release(path)
     assert facts["zip_hash"] == zip_hash and facts["version"] == "0.9.2" and facts["schema"] == 27
-    assert facts["files"] == 5 and facts["jar_hash"] == hashlib.sha256(b"jar 0.9.2").hexdigest()
+    assert facts["files"] == len(CONTRACT_SCRIPTS) + 3 and facts["jar_hash"] == hashlib.sha256(b"jar 0.9.2").hexdigest()
     altered = tmp_path / "alterada"
     altered.mkdir()
     with pytest.raises(Blocked, match="Stop.ps1 difiere del inventario interno"):

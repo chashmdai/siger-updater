@@ -9,7 +9,7 @@ import shutil
 import stat
 import zipfile
 
-from .contracts import IDENTITY_SCRIPT, RELEASE_NAME, SHA256, Blocked, require, version_key
+from .contracts import CONTRACT_SCRIPTS, IDENTITY_SCRIPT, RELEASE_NAME, SHA256, Blocked, require, version_key
 
 FILE_LIMIT = 20_000
 EXPANDED_LIMIT = 350_000_000
@@ -159,6 +159,12 @@ def read_sums(path):
     return parse_sums(data.decode("utf-8-sig"))
 
 
+def require_contract(expected):
+    """Archivos que el actualizador usa de cada entrega (docs/CONTRATO-SIGER.md)."""
+    for name in ("manifest.json", "app/siger-a.jar", *CONTRACT_SCRIPTS):
+        require(name in expected, f"Falta {name} en la entrega. Lo exige el contrato del actualizador con SIGER.")
+
+
 def _expected(archive, indexed, jar_hash):
     name = SUMS
     require(name in indexed and indexed[name].file_size <= SUMS_LIMIT, "Falta el inventario SHA-256 de la entrega.")
@@ -182,8 +188,7 @@ def inspect_release(path):
     with zipfile.ZipFile(path) as archive:
         indexed = _index(archive, root, None)
         expected = _expected(archive, indexed, None)
-        for name in ("manifest.json", "app/siger-a.jar", IDENTITY_SCRIPT):
-            require(name in expected, f"Falta {name} en la entrega.")
+        require_contract(expected)
         for name, hash_value in expected.items():
             require(_entry_digest(archive, indexed[name]) == hash_value,
                     f"{name} difiere del inventario interno de la entrega.")
@@ -208,6 +213,7 @@ def stage_zip(source, folder, release):
     with zipfile.ZipFile(stored) as archive:
         indexed = _index(archive, release.root, release.files)
         expected = _expected(archive, indexed, release.jar_hash)
+        require_contract(expected)
         staged.mkdir()
         for name, entry in indexed.items():
             target = staged.joinpath(*name.split("/"))

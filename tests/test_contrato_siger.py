@@ -492,3 +492,81 @@ function Invoke-SigerSql($s,$c,$sql,$db){
         assert facts["flywayApplied"] == applied and facts["dbSchema"] == 29
     facts = adapter.invoke(powershell.DATA / "Probe.ps1", "-Official", official, result="probe")
     assert "flywayApplied" not in facts
+
+
+# --- Compatibilidad futura N → N+1: todas las etapas con el mismo actualizador. ---
+
+@pytest.mark.parametrize("scenario", ["agregados", "modificados", "eliminados", "uv-0.9.2"])
+def test_future_release_passes_every_stage(lab, scenario):
+    scripts = {
+        "agregados": {**BASE, **script_set(("Nuevo-Uno", "Nuevo-Dos"), "N+1")},
+        "modificados": {**BASE, **script_set(("Common", "Update", "Start", "Estado"), "N+1")},
+        "eliminados": {key: value for key, value in BASE.items() if key != "scripts/Build.ps1"},
+        "uv-0.9.2": UV_092,
+    }[scenario]
+    source, release, content = candidate(lab, scripts, version="1.0.0", schema=31)
+    job, context = run_until(lab, source, release, "arrancar")
+    staged = lab.custody / job / release.root / "scripts"
+    assert [name for name, _ in lab.siger.calls] == ["Stop.ps1", "Backup.ps1", "Restore-Check.ps1", "Update.ps1",
+                                                     "Start.ps1"]
+    assert all(folder == staged for _, folder in lab.siger.calls)  # Scripts de la candidata verificada.
+    assert context["final"]["journal"] == "COMPLETE" and context["final"]["health"] == "UP"
+    assert lab.siger.schema == 31 and lab.siger.flyway[-6:] == [26, 27, 28, 29, 30, 31]
+    assert lab.ledger.kinds("HTTPS") == ["Salud UP, SIGER 1.0.0, esquema 31. Diario oficial COMPLETE."]
+    removed = sorted(set(BASE) - set(scripts))
+    assert context["scriptSobrantesPromocion"] == [
+        [key, hashlib.sha256(BASE[key]).hexdigest()] for key in removed]
+    # Tras la promoción, lo instalado es la entrega activa nueva (más lo que Update.ps1 no borra).
+    for key, data in content.items():
+        if key.startswith("scripts/"):
+            assert (lab.siger.root / key).read_bytes() == data
+
+
+def test_after_promotion_installed_scripts_match_the_new_active_release(lab):
+    source, release, content = candidate(lab, UV_092)
+    job, context = run_until(lab, source, release, "actualizar")
+    assert lab.siger.active().name == "update-20261204-120000"
+    assert context["scriptSobrantes"] == []
+    stage(lab, job, "arrancar", context)
+    assert context["scriptSobrantesPromocion"] == [] and context["final"]["dbSchema"] == 29
+
+
+# --- Rupturas del contrato: bloquean con un mensaje claro. ---
+
+def test_release_without_update_script_breaks_the_contract(lab):
+    scripts = {key: value for key, value in UV_092.items() if key != "scripts/Update.ps1"}
+    source, release, _ = candidate(lab, scripts)
+    with pytest.raises(Blocked, match=r"Falta scripts/Update\.ps1 en la entrega\. Lo exige el contrato"):
+        files.inspect_release(source)
+    with pytest.raises(Blocked, match=r"Falta scripts/Update\.ps1 en la entrega\. Lo exige el contrato"):
+        run_until(lab, source, release, "preparar")
+    files.inspect_release(candidate(lab, UV_092, name="SIGER-20261204-214529")[0])
+
+
+def test_manifest_without_schema_breaks_the_contract(lab):
+    source, release, _ = candidate(lab, UV_092, manifest={"version": "0.9.2", "automatedTestsExecuted": True})
+    with pytest.raises(Blocked, match="El manifiesto no acredita versión, esquema"):
+        files.inspect_release(source)
+
+
+@pytest.mark.parametrize("field, stage_name, message", [
+    ("healthSchema", "arrancar", "Salud, versión o esquema por HTTPS discordantes"),
+    ("running", "detener", "no coincide con la etapa"),
+    ("flywayApplied", "detener", "no informó las migraciones"),
+])
+def test_status_or_health_without_its_fields_blocks(lab, field, stage_name, message):
+    source, release, _ = candidate(lab, BASE)  # Mismos scripts: aísla esta comprobación.
+    job, context = run_until(lab, source, release, "verificar")
+    names = ("detener", "respaldar", "ensayar", "actualizar", "arrancar")
+    for name in names[:names.index(stage_name)]:
+        stage(lab, job, name, context)
+    lab.siger.drop = {field}
+    with pytest.raises(Blocked, match=message):
+        stage(lab, job, stage_name, context)
+
+
+def test_official_journal_in_another_phase_blocks(lab):
+    source, release, _ = candidate(lab, BASE)  # Mismos scripts: aísla esta comprobación.
+    lab.siger.after_update = "PROMOTING"
+    with pytest.raises(Blocked, match="Fase inesperada en el diario oficial"):
+        run_until(lab, source, release, "actualizar")
